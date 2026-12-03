@@ -32,7 +32,7 @@ origin enumeration), the LLM benchmark reads the *exact same* tuples Forma
 trains/tests on:
 
     data/processed/tuple_test__pf_full__<dataset>.parquet   (RAW values)
-    data/processed/account_id_map.csv                        (account_id↔code)
+    data/processed/account_id_map__pf_full__<dataset>.csv    (account_id↔code)
 
 This module is pure data-shaping — it knows nothing about prompts, primitives,
 or regularization. It hands back:
@@ -56,6 +56,8 @@ q161 == 2010Q1. See src/data/dataset_creation.py and src/data/forma_data.py.
 """
 
 from __future__ import annotations
+
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -95,6 +97,21 @@ def history_labels(max_lookback: int) -> list[str]:
 
 
 # ── Account map ────────────────────────────────────────────────────────────────
+
+def build_id_map_path(processed_dir, name: str, suffix: str) -> Path:
+    """A build's ``{name}`` id map (``firm_id_map`` / ``account_id_map`` /
+    ``industry_id_map``).
+
+    proforma-20q's build writes ``{name}__{suffix}.csv`` (suffix
+    ``{feature_set}__{dataset_tag}``; upstream fix 8ab889c, gh#13). The
+    unsuffixed ``{name}.csv`` of older layouts is the fallback. When neither
+    exists the suffixed path is returned, so the caller's missing-file error
+    names the file the build writes."""
+    processed_dir = Path(processed_dir)
+    suffixed = processed_dir / f"{name}__{suffix}.csv"
+    plain = processed_dir / f"{name}.csv"
+    return plain if not suffixed.exists() and plain.exists() else suffixed
+
 
 def load_account_map(path) -> tuple[dict[int, str], dict[str, int]]:
     amap = pd.read_csv(path)

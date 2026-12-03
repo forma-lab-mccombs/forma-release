@@ -90,7 +90,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # repo root —
 # to keep the module importable without the anthropic SDK (e.g. for unit tests).
 from llm_tuple_source import (  # noqa: E402  (after sys.path tweak)
     TupleSource, variable_block_sample_origins, select_noise_subset,
-    history_labels,
+    history_labels, build_id_map_path,
 )
 
 # ── Config ─────────────────────────────────────────────────────────────────────
@@ -2636,8 +2636,9 @@ def main():
                           f"regularization_stats__{args.feature_set}__{args.dataset}.parquet")
         TUPLE_PATH = (PROCESSED_DIR /
                       f"tuple_test__{args.feature_set}__{args.dataset}.parquet")
-        ACCOUNT_MAP_PATH = PROCESSED_DIR / "account_id_map.csv"
-        FIRM_MAP_PATH = PROCESSED_DIR / "firm_id_map.csv"
+        map_suffix = f"{args.feature_set}__{args.dataset}"
+        ACCOUNT_MAP_PATH = build_id_map_path(PROCESSED_DIR, "account_id_map", map_suffix)
+        FIRM_MAP_PATH = build_id_map_path(PROCESSED_DIR, "firm_id_map", map_suffix)
         for p in (REG_STATS_PATH, TUPLE_PATH, ACCOUNT_MAP_PATH, FIRM_MAP_PATH):
             if not p.exists():
                 sys.exit(f"ERROR: required tuple-source file not found: {p}. "
@@ -2852,7 +2853,8 @@ def main():
     # does. Keyed by int gvkey to match prepare_origin's int(gvkey) lookup.
     firm_industry: dict[int, str] = {}
     if industry_on:
-        INDUSTRY_MAP_PATH = PROCESSED_DIR / "industry_id_map.csv"
+        INDUSTRY_MAP_PATH = build_id_map_path(
+            PROCESSED_DIR, "industry_id_map", f"{args.feature_set}__{args.dataset}")
         if not INDUSTRY_MAP_PATH.exists():
             print(f"  WARN: {INDUSTRY_MAP_PATH} not found — industry signal "
                   f"disabled for this run.")

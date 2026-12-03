@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "forma-release"
-version = "0.1.0"
+version = "0.2.0"
 description = "Forma: code, configurations, and trained weights for the tuple-set Transformer pro-forma forecaster and the competitors in the ProForma-20Q benchmark."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -33,11 +33,11 @@ classifiers = [
 #     pip install -e /path/to/proforma-20q
 # See README "Install".
 #
-# Ranges stay deliberately wide (CI exercises considerably newer releases than
-# the lockfile) but every one carries an upper bound at the next MAJOR: without
-# them a reviewer following this file silently lands on a different pandas major
-# than the one behind the published digits. `requirements-lock.txt` pins the
-# exact recorded environment when that matters.
+# Ranges stay deliberately wide (CI installs unpinned and exercises considerably
+# newer releases than the recorded environment) but every one carries an upper
+# bound at the next MAJOR. The R14 digits' environment is in docs/ACCEPTANCE.md §8;
+# `requirements-lock.txt` pins the earlier R13 run's (see README "Reproducing the
+# recorded environment").
 dependencies = [
     "numpy>=2,<3",
     "pandas>=2.2,<4",

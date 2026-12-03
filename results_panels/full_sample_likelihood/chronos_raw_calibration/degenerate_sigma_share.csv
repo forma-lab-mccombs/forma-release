@@ -1,0 +1,2 @@
+pool,n_members,n_common,n_sigma_eq_0,n_sigma_le_1e-4,n_sigma_le_1e-3,pct_sigma_eq_0,pct_sigma_le_1e-4,pct_sigma_le_1e-3
+r14_lik_pool,21,379859933,89368,1589211,5559608,0.0235,0.4184,1.4636

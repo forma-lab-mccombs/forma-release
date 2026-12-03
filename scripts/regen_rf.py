@@ -35,11 +35,13 @@ refit on train+val).
 
 COST/VENUE: intended for a cuML (RAPIDS) GPU path; on CPU sklearn it is very slow.
 Budget on the order of tens of GPU-hours. Falls back to sklearn automatically if
-cuML is unavailable. Requires a canonical ProForma-20Q build at data/processed
+cuML is unavailable. Requires a canonical ProForma-20Q build at data/processed (the config's
+`data.processed_dir`)
 and the `[competitors]` extra installed.
 """
 from __future__ import annotations
 
+import argparse
 import subprocess
 import sys
 from pathlib import Path
@@ -47,8 +49,12 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
-def main() -> int:
-    cfg = REPO_ROOT / "configs" / "r13_random_forest.yaml"
+def main(argv=None) -> int:
+    # No options: the parser exists so `--help` prints this usage instead of
+    # starting a multi-hour training run.
+    argparse.ArgumentParser(description=__doc__,
+                            formatter_class=argparse.RawDescriptionHelpFormatter).parse_args(argv)
+    cfg = REPO_ROOT / "configs" / "r14_random_forest.yaml"
     if not cfg.exists():
         sys.exit(f"ERROR: config not found: {cfg}")
     print("NOTE: Random Forest regeneration is GPU-oriented (cuML) and can take tens "
