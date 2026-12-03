@@ -56,6 +56,9 @@ Fidelity:
     cannot normalize it (origin absent or without a valid scale, target without
     reg stats, non-finite `pred_raw`), and every drop is counted by reason in
     the report.
+  * The build's id maps are read under the names proforma-20q writes,
+    `{firm,account}_id_map__{feature_set}__{dataset_tag}.csv`, falling back to
+    the unsuffixed `{firm,account}_id_map.csv` of older layouts.
   * A gvkey missing from the build's firm_id_map is treated as missing. The
     benchmark's `TupleSource.int_of` would fall back to reading the gvkey as a
     dense firm id, i.e. another firm's data.
@@ -67,15 +70,20 @@ the CSV's own `prediction` column. Only then point it at the new build.
 
     python scripts/llm/llm_renormalize.py \
         --csv <llm archive>/*_predictions.csv \
-        --processed-dir data/processed --dataset-tag r13_node_optionD_indfe_val8 \
+        --processed-dir <r13 build> --dataset-tag r13_node_optionD_indfe_val8 \
         --out-dir <scratch>/renorm_r13 \
         --check-against <llm archive> --require-match
+
+The R13 build comes from proforma-20q at commit 645ef94 (its last pre-R14
+`main`; its default tag is r13_node_optionD_indfe_val8). The R14 companion this
+release pins cannot produce it: `--tag r13_node_optionD_indfe_val8` there writes
+R14 data under the R13 name.
 
 and then, for the camera-ready LLM column, the same CSVs onto the R14 build:
 
     python scripts/llm/llm_renormalize.py \
         --csv <llm archive>/*_predictions.csv \
-        --processed-dir data/processed --dataset-tag r14_node_optionD_indfe_val8 \
+        --processed-dir <r14 build> --dataset-tag r14_node_optionD_indfe_val8 \
         --out-dir <forecasts>/llm_r14
 
 Outputs, per CSV `llm_{tag}_predictions.csv`:
@@ -99,7 +107,7 @@ import pandas as pd
 # The harness modules are siblings in scripts/llm/.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import llm_benchmark as bench  # noqa: E402
-from llm_tuple_source import TupleSource  # noqa: E402
+from llm_tuple_source import TupleSource, build_id_map_path  # noqa: E402
 
 KEY = ["firm_id", "target", "quarter", "forecast_horizon"]
 OUT_COLS = KEY + ["prediction"]
@@ -130,11 +138,12 @@ class Build:
 
     def __init__(self, processed_dir: Path, feature_set: str, dataset_tag: str):
         pdir = Path(processed_dir)
+        suffix = f"{feature_set}__{dataset_tag}"
         self.paths = {
-            "reg_stats": pdir / f"regularization_stats__{feature_set}__{dataset_tag}.parquet",
-            "tuple_test": pdir / f"tuple_test__{feature_set}__{dataset_tag}.parquet",
-            "account_id_map": pdir / "account_id_map.csv",
-            "firm_id_map": pdir / "firm_id_map.csv",
+            "reg_stats": pdir / f"regularization_stats__{suffix}.parquet",
+            "tuple_test": pdir / f"tuple_test__{suffix}.parquet",
+            "account_id_map": build_id_map_path(pdir, "account_id_map", suffix),
+            "firm_id_map": build_id_map_path(pdir, "firm_id_map", suffix),
         }
         missing = [str(p) for p in self.paths.values() if not p.exists()]
         if missing:

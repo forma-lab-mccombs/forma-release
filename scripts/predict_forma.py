@@ -40,8 +40,10 @@ weights"). Fetch them into ``checkpoints/`` -- the default ``--checkpoints-dir``
 The Hub names the checkpoints by density, not by forecast family:
 ``checkpoints/forma_gaussian_seed{60..64}.ckpt`` (family ``forma_fgrid``) and
 ``checkpoints/forma_laplace_seed{60..64}.ckpt`` (family ``forma_lap05_fgrid``).
-``--family`` looks for those names first, then for the older
-``{family}_seed{seed}.ckpt`` name (see ``resolve_checkpoint``).
+``--family`` looks only for those names (see ``resolve_checkpoint``). The older
+``{family}_seed{seed}.ckpt`` name is how the pre-camera-ready (R13) checkpoints
+were named, so a file found only under it is refused; pass
+``--allow-legacy-checkpoint-names`` to use it anyway.
 
 Typical use (one seed):
 
@@ -66,13 +68,14 @@ then materialize the 5-seed mixture (``--expect-family laplace`` for
 
 The ProForma-20Q build directory must be the canonical build
 (``proforma20q build`` against the frozen canonical regularization stats): it
-supplies ``tuple_test`` and ``regularization_stats__*``.
-
-It does NOT supply ``firm_id_map.csv`` -- the build computes that map and
-discards it (upstream proforma-20q issue #13) -- so pass either ``--firm-map``
-or ``--derive-firm-map-from-raw``; without one of them this script stops and
-says so. The account/industry id maps are taken from THIS repo (they are
-coupled to the trained checkpoints, see below), never from the build.
+supplies ``tuple_test``, ``regularization_stats__*`` and the id maps
+``{firm,account,industry}_id_map__<suffix>.csv`` (``<suffix>`` =
+``{feature_set}__{dataset_tag}`` from the config; the unsuffixed
+``*_id_map.csv`` is the fallback). The firm map is read from there; a build
+from before upstream proforma-20q fix 8ab889c (issue #13) has none, so pass
+``--firm-map`` or ``--derive-firm-map-from-raw``. The account/industry id maps
+are taken from THIS repo (they are coupled to the trained checkpoints, see
+below); the build's copies are only cross-checked against them.
 """
 from __future__ import annotations
 
@@ -106,7 +109,37 @@ def _read_id_map(path: Path) -> pd.DataFrame:
     return pd.read_csv(path)
 
 
-def _assert_id_maps(checkpoint: Path, data_dir: Path) -> tuple[Path, Path]:
+def _build_id_map(data_dir: Path, name: str, suffix: str | None) -> Path:
+    """The build's ``{name}`` id map: ``{name}__{suffix}.csv`` as proforma-20q
+    writes it (upstream fix 8ab889c, issue #13), else the unsuffixed
+    ``{name}.csv`` of older layouts. Returns the suffixed path when neither
+    exists (the unsuffixed one when no suffix is known)."""
+    plain = data_dir / f"{name}.csv"
+    if not suffix:
+        return plain
+    suffixed = data_dir / f"{name}__{suffix}.csv"
+    return plain if not suffixed.exists() and plain.exists() else suffixed
+
+
+def _ids_agree(built: pd.DataFrame, shipped: pd.DataFrame, id_col: str, name_col: str) -> bool:
+    """True when every (id, name) pair the build assigns is the shipped one.
+
+    Compares content, not layout: the build writes the id column first and its
+    industry map carries an extra ``is_reference_level`` column. The shipped
+    account map may also be longer than a build's (embedding rows the build's
+    feature set does not use); only a disagreement on an id the build uses
+    corrupts forecasts."""
+    if not {id_col, name_col} <= set(built.columns):
+        return False
+    m = built[[id_col, name_col]].merge(shipped[[id_col, name_col]], on=id_col,
+                                        how="left", suffixes=("", "_shipped"))
+    shipped_name = m[f"{name_col}_shipped"]
+    return bool((shipped_name.notna()
+                 & (m[name_col].astype(str) == shipped_name.astype(str))).all())
+
+
+def _assert_id_maps(checkpoint: Path, data_dir: Path,
+                    suffix: str | None = None) -> tuple[Path, Path]:
     """Enforce the checkpoint<->id-map contract (the most dangerous failure mode).
 
     The account/industry categorical->embedding-index maps are baked into the
@@ -115,8 +148,9 @@ def _assert_id_maps(checkpoint: Path, data_dir: Path) -> tuple[Path, Path]:
     no error, plausible-looking numbers. So we:
 
       (a) verify the shipped maps' sizes equal the checkpoint's embedding dims;
-      (b) if the build directory carries its own maps, verify they are IDENTICAL
-          to the shipped ones (row for row) and abort otherwise.
+      (b) if the build directory carries its own maps (``*_id_map__<suffix>.csv``,
+          else ``*_id_map.csv``), verify every id they assign maps to the same
+          name in the shipped ones and abort otherwise.
 
     Returns the (account_map, industry_map) paths to USE for inference: always
     the shipped ones.
@@ -148,29 +182,35 @@ def _assert_id_maps(checkpoint: Path, data_dir: Path) -> tuple[Path, Path]:
         )
 
     # (b) A build that derived a different ordering would corrupt every forecast.
-    for name, shipped in (("account_id_map.csv", acc), ("industry_id_map.csv", ind)):
-        build_copy = data_dir / name
+    checked = []
+    for name, shipped, id_col, name_col in (
+            ("account_id_map", acc, "account_id", "account_name"),
+            ("industry_id_map", ind, "industry_id", "industry_name")):
+        build_copy = _build_id_map(data_dir, name, suffix)
         if build_copy.exists():
             built = _read_id_map(build_copy)
-            if not built.reset_index(drop=True).equals(shipped.reset_index(drop=True)):
+            if not _ids_agree(built, shipped, id_col, name_col):
                 sys.exit(
-                    f"ERROR: {build_copy} differs from the shipped {name}. The build "
+                    f"ERROR: {build_copy} differs from the shipped {name}.csv. The build "
                     f"produced a different categorical->index ordering than the one the "
                     f"checkpoints were trained under; forecasts would be silently corrupted. "
                     f"Rebuild against the canonical maps, or remove the build copy so the "
                     f"shipped map is used."
                 )
+            checked.append(build_copy.name)
 
     print(f"  id-map contract OK: {len(acc)} accounts, {len(ind)} industries "
-          f"(match checkpoint: acc={n_acc_ckpt}, ind={n_ind_ckpt}).")
+          f"(match checkpoint: acc={n_acc_ckpt}, ind={n_ind_ckpt}); build maps checked: "
+          f"{', '.join(checked) if checked else 'none found'}.")
     return acc_path, ind_path
 
 
 def _derive_firm_map(raw_path: Path, data_dir: Path) -> Path:
     """Reconstruct ``firm_id_map.csv`` using the build's own rule, then verify it.
 
-    ``proforma20q build`` computes this map and discards it (upstream issue #13),
-    which leaves the tuple view's integer ``firm_id`` unmappable to the gvkey
+    Current ``proforma20q build`` writes ``firm_id_map__<suffix>.csv``. A build
+    from before upstream fix 8ab889c (issue #13) computed the map and discarded
+    it, which leaves the tuple view's integer ``firm_id`` unmappable to the gvkey
     strings the submission schema requires. The rule is deterministic --
     ``{gvkey: i for i, gvkey in enumerate(sorted(unique gvkeys))}`` over the raw
     panel -- so it can be rebuilt exactly.
@@ -218,23 +258,28 @@ def _derive_firm_map(raw_path: Path, data_dir: Path) -> Path:
 
 
 def _resolve_firm_map(data_dir: Path, explicit: Path | None,
-                      derive_from_raw: Path | None) -> Path:
-    """Locate the int->gvkey map, with an actionable message when it is absent."""
+                      derive_from_raw: Path | None, suffix: str | None = None) -> Path:
+    """Locate the int->gvkey map, with an actionable message when it is absent.
+
+    Order: ``--firm-map``, the build's ``firm_id_map__<suffix>.csv``, its
+    unsuffixed ``firm_id_map.csv``, then ``--derive-firm-map-from-raw``."""
     if explicit is not None:
         if not explicit.exists():
             sys.exit(f"ERROR: --firm-map not found: {explicit}")
         return explicit
-    existing = data_dir / "firm_id_map.csv"
+    existing = _build_id_map(data_dir, "firm_id_map", suffix)
     if existing.exists():
         return existing
     if derive_from_raw is not None:
         return _derive_firm_map(derive_from_raw, data_dir)
+    looked = [existing.name] + (["firm_id_map.csv"] if existing.name != "firm_id_map.csv" else [])
     sys.exit(
-        f"ERROR: {data_dir / 'firm_id_map.csv'} is missing.\n"
-        f"`proforma20q build` computes this map but does not write it out "
-        f"(upstream issue #13), and without it the tuple view's integer firm ids "
-        f"cannot be turned into the gvkey strings a submission needs.\n"
-        f"Either:\n"
+        f"ERROR: no firm id map in {data_dir} (looked for {' and '.join(looked)}).\n"
+        f"`proforma20q build` writes firm_id_map__<suffix>.csv, but a build from "
+        f"before its fix for upstream issue #13 (proforma-20q 8ab889c) does not, "
+        f"and without the map the tuple view's integer firm ids cannot be turned "
+        f"into the gvkey strings a submission needs. Check that --data-dir and the "
+        f"config's dataset_tag match the build, rebuild with the pinned companion, or:\n"
         f"  * pass --firm-map <path> if you already have one, or\n"
         f"  * pass --derive-firm-map-from-raw <compustat panel>.parquet to "
         f"rebuild it (verified against the tuple view before use)."
@@ -244,6 +289,7 @@ def _resolve_firm_map(data_dir: Path, explicit: Path | None,
 def predict_one(config_path: Path, checkpoint: Path, data_dir: Path, out_dir: Path,
                 validate: bool, firm_map: Path | None = None,
                 derive_firm_map_from_raw: Path | None = None) -> Path:
+    from forma.data.config_utils import dataset_suffix
     from forma.train import create_data_module, generate_predictions, load_config
     from forma.models.forma import FormaModel
 
@@ -252,12 +298,15 @@ def predict_one(config_path: Path, checkpoint: Path, data_dir: Path, out_dir: Pa
     if not data_dir.exists():
         sys.exit(f"ERROR: --data-dir not found: {data_dir}. Run `proforma20q build` first.")
 
-    acc_path, ind_path = _assert_id_maps(checkpoint, data_dir)
-
-    firm_map_path = _resolve_firm_map(data_dir, firm_map, derive_firm_map_from_raw)
-
     config = load_config(str(config_path))
     dcfg = config.setdefault("data", {})
+    # The build's id maps carry the same suffix as its tuple/reg-stats files.
+    suffix = dataset_suffix(dcfg.get("feature_set", "core"), dcfg.get("dataset_tag"))
+
+    acc_path, ind_path = _assert_id_maps(checkpoint, data_dir, suffix)
+
+    firm_map_path = _resolve_firm_map(data_dir, firm_map, derive_firm_map_from_raw, suffix)
+
     dcfg["processed_dir"] = str(data_dir)
     # The id-map paths go on the data module below, NOT into the config:
     # resolve_id_map_path confines `data.*_id_map_path` to processed_dir (the
@@ -268,7 +317,9 @@ def predict_one(config_path: Path, checkpoint: Path, data_dir: Path, out_dir: Pa
         dcfg.pop(key, None)
     dcfg["identities_path"] = str(REPO_ROOT / "configs" / "identities.json")
     config["forecast_splits"] = ["test"]
-    config.setdefault("results_dir", str(out_dir))
+    # generate_predictions writes its "latest" copy to results_dir; point it at
+    # --out (the configs' own results_dir would send it elsewhere).
+    config["results_dir"] = str(out_dir)
 
     # Build the data module, then pin the SHIPPED account/industry maps and the
     # resolved firm map on it (create_data_module would derive them from the
@@ -287,11 +338,7 @@ def predict_one(config_path: Path, checkpoint: Path, data_dir: Path, out_dir: Pa
           f"fp32={config.get('inference', {}).get('fp32')} -> {out_dir}")
     generate_predictions(model, dm, config, exp_dir=out_dir)
 
-    # Locate the written forecast (seed-aware 5-token name when configured).
-    produced = sorted(out_dir.glob(f"{forecast_name}__*__test__predictions.parquet"))
-    if not produced:
-        sys.exit(f"ERROR: no forecast parquet produced under {out_dir}")
-    fpath = produced[-1]
+    fpath = written_forecast_path(out_dir, str(forecast_name), dm.feature_set, config)
     print(f"  wrote {fpath.name}")
     side = fpath.with_name(f"{fpath.stem}.nll.json")
     if side.exists():
@@ -299,6 +346,22 @@ def predict_one(config_path: Path, checkpoint: Path, data_dir: Path, out_dir: Pa
 
     if validate:
         _validate(fpath)
+    return fpath
+
+
+def written_forecast_path(out_dir: Path, forecast_name: str, feature_set: str,
+                          config: dict) -> Path:
+    """The test forecast ``generate_predictions`` just wrote under ``out_dir``.
+
+    Built from the exact name it writes (seed-aware 5-token name when
+    ``inference.seed_in_forecast_name`` is set), not globbed: a glob could pick
+    another seed's file or the materialized mixture."""
+    from forma.train import _forecast_filename
+    seed = (int(config.get("seed") or 0)
+            if config.get("inference", {}).get("seed_in_forecast_name", False) else None)
+    fpath = out_dir / _forecast_filename(forecast_name, feature_set, "test", seed)
+    if not fpath.exists():
+        sys.exit(f"ERROR: expected forecast parquet not produced: {fpath}")
     return fpath
 
 
@@ -330,28 +393,63 @@ HUB_CHECKPOINTS = {
 FAMILY_DENSITY = {"forma_fgrid": "gaussian", "forma_lap05_fgrid": "laplace"}
 
 
-def checkpoint_candidates(checkpoints_dir: Path, family: str, seed: int) -> list[Path]:
+def legacy_checkpoint_path(checkpoints_dir: Path, family: str, seed: int) -> Path:
+    """``{family}_seed{seed}.ckpt``: how the pre-camera-ready (R13) release named
+    its checkpoints. A file under this name may hold R13 weights, which are not
+    valid against the R14 configs and statistics."""
+    return checkpoints_dir / f"{family}_seed{seed}.ckpt"
+
+
+def checkpoint_candidates(checkpoints_dir: Path, family: str, seed: int,
+                          allow_legacy: bool = False) -> list[Path]:
     """Where a family's seed checkpoint may live, in lookup order: the Hub name,
-    the Hub name one ``checkpoints/`` level down (``hf download --include
-    "checkpoints/*" --local-dir checkpoints`` nests it there), then the older
-    ``{family}_seed{seed}.ckpt`` name."""
+    then the Hub name one ``checkpoints/`` level down (``hf download --include
+    "checkpoints/*" --local-dir checkpoints`` nests it there). The legacy
+    ``{family}_seed{seed}.ckpt`` name comes last, and only with
+    ``allow_legacy``."""
     hub = HUB_CHECKPOINTS[family].format(seed=seed)
-    return [checkpoints_dir / hub,
-            checkpoints_dir / "checkpoints" / hub,
-            checkpoints_dir / f"{family}_seed{seed}.ckpt"]
+    candidates = [checkpoints_dir / hub, checkpoints_dir / "checkpoints" / hub]
+    if allow_legacy:
+        candidates.append(legacy_checkpoint_path(checkpoints_dir, family, seed))
+    return candidates
 
 
-def resolve_checkpoint(checkpoints_dir: Path, family: str, seed: int) -> Path:
-    """The first existing candidate; exits listing every name tried otherwise."""
-    candidates = checkpoint_candidates(checkpoints_dir, family, seed)
+def resolve_checkpoint(checkpoints_dir: Path, family: str, seed: int,
+                       allow_legacy: bool = False) -> Path:
+    """The first existing candidate; exits listing every name tried otherwise.
+
+    A checkpoint present only under the legacy (R13) name is refused unless
+    ``allow_legacy``; with it, it is used with a warning."""
+    legacy = legacy_checkpoint_path(checkpoints_dir, family, seed)
+    candidates = checkpoint_candidates(checkpoints_dir, family, seed, allow_legacy)
     for c in candidates:
         if c.exists():
+            if c == legacy:
+                print(f"WARNING: using {c}, found only under the legacy "
+                      f"{{family}}_seed{{seed}}.ckpt name (--allow-legacy-checkpoint-names). "
+                      f"That is how the pre-camera-ready (R13) checkpoints were named; "
+                      f"if this file holds R13 weights, every forecast it produces is "
+                      f"wrong for the R14 configs and statistics.",
+                      file=sys.stderr, flush=True)
             return c
+    hub = HUB_CHECKPOINTS[family].format(seed=seed)
+    fetch = (f"Fetch the R14 weights, published as {hub}, with\n"
+             f"  hf download forma-lab-mccombs/forma --include \"checkpoints/*\" --local-dir .\n")
+    if legacy.exists():
+        sys.exit(
+            f"ERROR: no checkpoint for {family} seed {seed} under its Hub name; found only "
+            f"{legacy}.\n"
+            f"{{family}}_seed{{seed}}.ckpt is how the pre-camera-ready (R13) release named "
+            f"its checkpoints, so this may be an R13 checkpoint, which is not valid "
+            f"against the R14 configs and statistics.\n"
+            f"{fetch}"
+            f"or, if this file is known to hold the R14 weights, pass "
+            f"--allow-legacy-checkpoint-names."
+        )
     tried = "\n".join(f"  {c}" for c in candidates)
     sys.exit(
         f"ERROR: no checkpoint for {family} seed {seed}. Looked for:\n{tried}\n"
-        f"Fetch the weights with\n"
-        f"  hf download forma-lab-mccombs/forma --include \"checkpoints/*\" --local-dir .\n"
+        f"{fetch}"
         f"or point --checkpoints-dir at the directory that holds them."
     )
 
@@ -368,14 +466,19 @@ def main() -> int:
                     help="Output directory for per-seed forecast parquets.")
     ap.add_argument("--configs-dir", type=Path, default=REPO_ROOT / "configs")
     ap.add_argument("--checkpoints-dir", type=Path, default=REPO_ROOT / "checkpoints")
+    ap.add_argument("--allow-legacy-checkpoint-names", action="store_true",
+                    help="--family: also accept {family}_seed{seed}.ckpt, the name the "
+                         "pre-camera-ready (R13) checkpoints used. Off by default so R13 "
+                         "weights are never run silently with R14 configs.")
     ap.add_argument("--validate", action="store_true",
                     help="Run `proforma20q validate` on each produced forecast.")
     ap.add_argument("--firm-map", type=Path, default=None,
-                    help="Explicit int->gvkey firm_id_map.csv. Default: the one in "
-                         "--data-dir.")
+                    help="Explicit int->gvkey firm id map. Default: the build's "
+                         "firm_id_map__<suffix>.csv (else firm_id_map.csv) in --data-dir.")
     ap.add_argument("--derive-firm-map-from-raw", type=Path, default=None,
                     metavar="RAW.PARQUET",
-                    help="If the build has no firm_id_map.csv (upstream issue #13), "
+                    help="If the build has no firm id map (builds before upstream "
+                         "proforma-20q 8ab889c, issue #13), "
                          "rebuild it from the raw Compustat panel using the build's "
                          "own rule. Verified against the tuple view before use.")
     args = ap.parse_args()
@@ -394,7 +497,8 @@ def main() -> int:
         produced = []
         for seed in SEEDS:
             cfg = args.configs_dir / FAMILIES[args.family].format(seed=seed)
-            ckpt = resolve_checkpoint(args.checkpoints_dir, args.family, seed)
+            ckpt = resolve_checkpoint(args.checkpoints_dir, args.family, seed,
+                                      allow_legacy=args.allow_legacy_checkpoint_names)
             print(f"[{args.family} seed {seed}]")
             produced.append(predict_one(cfg, ckpt, args.data_dir, args.out, args.validate,
                                         firm_map=args.firm_map,

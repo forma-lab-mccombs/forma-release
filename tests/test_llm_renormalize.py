@@ -77,18 +77,25 @@ def _qend(q):
 
 def write_build(d: Path, *, k=0.5, mu_shift=0.0, scale_mult=1.0, revtq_bump=0.0,
                 industry=(5, 5), drop_scale_for=None, drop_niq_stats_q=None, drop_cells=(),
-                scale_override=None):
+                scale_override=None, map_layout="build", firms=None):
     """A minimal processed dir: tuple_test, reg stats, account/firm/industry maps.
 
     `drop_cells`: (gvkey, account, quarter) tuples left out of tuple_test.
-    `scale_override`: {(gvkey, quarter): scale value} written in place of the default."""
+    `scale_override`: {(gvkey, quarter): scale value} written in place of the default.
+    `map_layout`: "build" writes the id maps as proforma-20q's write_id_maps does
+    (`{name}__pf_full__{TAG}.csv`, id column first, zero-padded gvkey strings);
+    "plain" writes the unsuffixed `{name}.csv` of older layouts.
+    `firms`: {gvkey: firm_id_int} for the firm map only (default FIRMS)."""
     d.mkdir(parents=True, exist_ok=True)
-    pd.DataFrame({"account_name": list(ACCOUNTS), "account_id": list(ACCOUNTS.values())}) \
-        .to_csv(d / "account_id_map.csv", index=False)
-    pd.DataFrame({"firm_id": list(FIRMS), "firm_id_int": list(FIRMS.values())}) \
-        .to_csv(d / "firm_id_map.csv", index=False)
-    pd.DataFrame({"industry_name": ["Agric", "Food", "Soda", "Beer", "Smoke", "Toys"],
-                  "industry_id": [0, 1, 2, 3, 4, 5]}).to_csv(d / "industry_id_map.csv", index=False)
+    firms = FIRMS if firms is None else firms
+    sfx = f"__pf_full__{TAG}" if map_layout == "build" else ""
+    pd.DataFrame({"account_id": list(ACCOUNTS.values()), "account_name": list(ACCOUNTS)}) \
+        .to_csv(d / f"account_id_map{sfx}.csv", index=False)
+    pd.DataFrame({"firm_id_int": list(firms.values()), "firm_id": [f"{g:06d}" for g in firms]}) \
+        .to_csv(d / f"firm_id_map{sfx}.csv", index=False)
+    pd.DataFrame({"industry_id": [0, 1, 2, 3, 4, 5],
+                  "industry_name": ["Agric", "Food", "Soda", "Beer", "Smoke", "Toys"],
+                  "is_reference_level": [False] * 6}).to_csv(d / f"industry_id_map{sfx}.csv", index=False)
     rows = []
     for gv, fid in FIRMS.items():
         for q in range(150, 183):
@@ -399,6 +406,46 @@ def test_duplicate_keys_refused(tmp_path):
     pd.concat([df, df.iloc[:1]]).to_csv(csv, index=False)
     with pytest.raises(ValueError, match="duplicated"):
         run_renorm(csv, b, tmp_path / "out")
+
+
+def test_reads_the_suffixed_id_maps_the_build_writes(tmp_path):
+    """A fresh proforma-20q build has only `{name}__{feature_set}__{tag}.csv`; the
+    unsuffixed names used to raise FileNotFoundError on it."""
+    b = write_build(tmp_path / "b")
+    assert not (b / "firm_id_map.csv").exists() and not (b / "account_id_map.csv").exists()
+    build = renorm.Build(b, "pf_full", TAG)
+    assert build.paths["firm_id_map"].name == f"firm_id_map__pf_full__{TAG}.csv"
+    assert build.paths["account_id_map"].name == f"account_id_map__pf_full__{TAG}.csv"
+    csv = write_archive(tmp_path / "arch", b)
+    assert run_renorm(csv, b, tmp_path / "out", "--check-against", str(tmp_path / "arch"),
+                      "--require-match") == 0
+
+
+def test_unsuffixed_id_maps_are_the_fallback(tmp_path):
+    b = write_build(tmp_path / "b", map_layout="plain")
+    build = renorm.Build(b, "pf_full", TAG)
+    assert build.paths["firm_id_map"] == b / "firm_id_map.csv"
+    assert build.paths["account_id_map"] == b / "account_id_map.csv"
+
+
+def test_suffixed_firm_map_wins_over_a_stale_unsuffixed_one(tmp_path):
+    """A stale unsuffixed map (here: the two firms' dense ids swapped) must not be
+    read when the build's own suffixed map is present."""
+    b = write_build(tmp_path / "b")
+    pd.DataFrame({"firm_id_int": [1, 0], "firm_id": ["001000", "002000"]}) \
+        .to_csv(b / "firm_id_map.csv", index=False)
+    csv = write_archive(tmp_path / "arch", b)
+    assert run_renorm(csv, b, tmp_path / "out", "--check-against", str(tmp_path / "arch"),
+                      "--require-match") == 0
+    assert read_report(tmp_path / "out")["build"]["firm_id_map"]["path"].endswith(
+        f"firm_id_map__pf_full__{TAG}.csv")
+
+
+def test_missing_id_maps_name_the_suffixed_files(tmp_path):
+    b = write_build(tmp_path / "b")
+    (b / f"firm_id_map__pf_full__{TAG}.csv").unlink()
+    with pytest.raises(FileNotFoundError, match=f"firm_id_map__pf_full__{TAG}.csv"):
+        renorm.Build(b, "pf_full", TAG)
 
 
 def test_parquet_name_matches_benchmark_output_paths():

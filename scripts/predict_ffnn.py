@@ -40,7 +40,10 @@ is a canonical ProForma-20Q build
 `--configs-dir`/paths accordingly.
 
     python scripts/predict_ffnn.py --variant linear
-    python scripts/predict_ffnn.py --variant large --out results/forecasts
+    python scripts/predict_ffnn.py --variant large --forecast-splits test
+
+Each seed run writes its forecast where its config's `results_dir` points
+(`results/forecasts`); this script has no `--out`.
 
 Combine the 5 per-seed forecasts into the mixture (Panel C uses the exact
 mixture; Panel A uses the materialized mean-of-means) with:

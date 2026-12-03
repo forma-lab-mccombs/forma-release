@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "forma-release"
-version = "0.1.0"
+version = "0.2.0"
 description = "Forma: code, configurations, and trained weights for the tuple-set Transformer pro-forma forecaster and the competitors in the ProForma-20Q benchmark."
 readme = "README.md"
 requires-python = ">=3.10"

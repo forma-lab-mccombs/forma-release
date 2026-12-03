@@ -79,7 +79,7 @@ the competitor, Chronos, and LLM paths pull their own stacks via the extras abov
 
 ```bash
 pip install -e '/path/to/forma-release[llm,dev]'   # pytest + the LLM-harness deps the suite imports
-python -m pytest tests/                            # expect: 302 passed, 4 skipped (Windows, no cuML)
+python -m pytest tests/                            # expect: 321 passed, 4 skipped (Windows, no cuML)
 ```
 
 (`[llm]` matters: the harness tests import `httpx` from that extra. On a plain
@@ -159,17 +159,19 @@ proforma20q build --wrds-user <you> --reg-stats canonical   # -> data/processed/
 ```
 
 This produces the `tuple_test` and `regularization_stats` the Forma inference
-path reads. The checkpoint-coupled `account_id_map` / `industry_id_map` ship
-**in this repo** (`src/forma/metadata/`) and are used at inference regardless of
-the build, so the trained embeddings are never permuted.
+path reads, plus the id maps `{firm,account,industry}_id_map__<suffix>.csv`
+(`<suffix>` = `pf_full__r14_node_optionD_indfe_val8`). The firm map — the
+int→gvkey table that turns the tuple view's integer firm ids into the
+identifiers a submission requires — is read from the build. The
+checkpoint-coupled `account_id_map` / `industry_id_map` ship **in this repo**
+(`src/forma/metadata/`) and are used at inference regardless of the build, so
+the trained embeddings are never permuted; `predict_forma.py` stops if the
+build's copies assign any id differently.
 
-> **One gap to know about.** The build also needs to hand you a `firm_id_map.csv`
-> — the int→gvkey table that turns the tuple view's integer firm ids into the
-> identifiers a submission requires — but `proforma20q build` currently computes
-> it and discards it
-> ([proforma-20q#13](https://github.com/forma-lab-mccombs/proforma-20q/issues/13)).
-> Until that fix lands, rebuild it from the raw panel; `predict_forma.py` derives
-> it with the build's own rule and verifies it against the tuple view before use:
+> **Older builds.** A build from before the fix for
+> [proforma-20q#13](https://github.com/forma-lab-mccombs/proforma-20q/issues/13)
+> has no firm map. Rebuild it, or let `predict_forma.py` derive the map from the
+> raw panel with the build's own rule (verified against the tuple view before use):
 >
 > ```bash
 > python scripts/predict_forma.py --family forma_fgrid --data-dir <build> \
@@ -196,7 +198,7 @@ by `mixture_calibration.py`.
 | **Table 1 — Random Forest** | `python scripts/regen_rf.py` → `proforma20q evaluate …` (GPU/cuML; see script header). The camera-ready forests ran **unseeded**: cuML 25.12 dropped `random_state` through the wrapper, so a rerun reproduces the protocol, not the published forests bit for bit (the wrapper now passes the seed and warns if it is dropped). |
 | **Table 1 — Chained GBM (L1 / L2)** | `python scripts/regen_gbm.py` → `proforma20q evaluate …` (requires the `pf_full_glm` build; see script header) |
 | **Table 1 — Chronos-2** | `python -m forma.train --config configs/r14_chronos2_raw12q.yaml --forecast-splits test`; Panel C CRPS via `python scripts/chronos_quantile_calibration.py …` |
-| **Table 1 — LLM column** | pin the sample (no spend) on the **R13** build it was drawn from: `python scripts/llm/llm_benchmark.py --build-origins-only --source tuples --present-in-q0 --sample-mode var-block --n-firms 133 --min-block 4 --max-block 20 --seed 20260615 --noise-subset-size 200 --data-dir <data-root> --feature-set pf_full --dataset r13_node_optionD_indfe_val8` (verify fingerprint `5715abbe3f9f5c3f`), then run each arm/model: `… --origins-file <origins.csv> --expect-origins-sha 5715abbe3f9f5c3f --prompt-version {unstructured,structured} --model {claude-opus-4-8,claude-sonnet-5,gpt-5.5} --batch`. The camera-ready column re-scores the archived responses on R14 without new API calls: `python scripts/llm/llm_renormalize.py --csv <archived>/*_predictions.csv --processed-dir <r14 build> --dataset-tag r14_node_optionD_indfe_val8 --out-dir <pool>/forecasts` (see [the LLM column on R14](#the-llm-column-on-r14)). |
+| **Table 1 — LLM column** | pin the sample (no spend) on the **R13** build it was drawn from (build it with proforma-20q at commit `645ef94`; the pinned R14 companion cannot produce it): `python scripts/llm/llm_benchmark.py --build-origins-only --source tuples --present-in-q0 --sample-mode var-block --n-firms 133 --min-block 4 --max-block 20 --seed 20260615 --noise-subset-size 200 --data-dir <r13 data-root> --feature-set pf_full --dataset r13_node_optionD_indfe_val8` (verify fingerprint `5715abbe3f9f5c3f`), then run each arm/model: `… --origins-file <origins.csv> --expect-origins-sha 5715abbe3f9f5c3f --prompt-version {unstructured,structured} --model {claude-opus-4-8,claude-sonnet-5,gpt-5.5} --batch`. The camera-ready column re-scores the archived responses on R14 without new API calls: `python scripts/llm/llm_renormalize.py --csv <archived>/*_predictions.csv --processed-dir <r14 build> --dataset-tag r14_node_optionD_indfe_val8 --out-dir <pool>/forecasts` (see [the LLM column on R14](#the-llm-column-on-r14)). |
 | **Table 1 — Naive / Fade / ElasticNet** | `proforma20q baselines --which naive,fade,elasticnet` (reference baselines shipped by the benchmark package) |
 | **T1 / F1 Diebold-Mariano stars** | `python scripts/dm_tests.py --exp_dir <pool> --reference forma_fgrid__pf_full` (quarter-clustered, Newey-West h−1, HLN-corrected) |
 
@@ -243,9 +245,13 @@ build's regularization statistics. So `scripts/llm/llm_renormalize.py` re-applie
 that map, with the R14 build's statistics, to the archived R13-run `pred_raw`
 values. All 2,103 origins and every row are kept. Two consequences:
 
-- **The pin is drawn on the R13 build.** Run `--build-origins-only` with
-  `--dataset r13_node_optionD_indfe_val8` to recover fingerprint
-  `5715abbe3f9f5c3f`. Drawn on R14 the same seed gives a different sample,
+- **The pin is drawn on the R13 build.** Build it with proforma-20q at commit
+  `645ef94`, its last pre-R14 `main`, whose default tag is
+  `r13_node_optionD_indfe_val8`. The R14 companion this release pins cannot
+  produce it: `--tag r13_node_optionD_indfe_val8` there writes R14 data under
+  the R13 name, and the pin then fails its fingerprint check. On that build, run
+  `--build-origins-only` with `--dataset r13_node_optionD_indfe_val8` to recover
+  fingerprint `5715abbe3f9f5c3f`. Drawn on R14 the same seed gives a different sample,
   because the eligible pool grew from 321,892 origins / 12,230 firms to
   370,934 / 13,299.
 - **87 of the 2,103 origins (4.1%) saw less history than the R14 build holds.**
@@ -367,7 +373,9 @@ Hub-hosted files **and** of the fleet's own outputs; use them to verify a downlo
 > (`forma_fgrid` in configs, forecasts and `--family`) as `forma_gaussian_*` and
 > the Laplace family (`forma_lap05_fgrid`) as `forma_laplace_*`. Earlier versions
 > of this table listed config-style names that were never the Hub's paths.
-> `predict_forma.py` reads the Hub names. Superseded R13 checkpoints stay at the
+> `predict_forma.py` reads the Hub names, and refuses a checkpoint found only
+> under the R13-era `{family}_seed{seed}.ckpt` name unless you pass
+> `--allow-legacy-checkpoint-names`. Superseded R13 checkpoints stay at the
 > `r13` revision of the Hub repo; they are not valid against the R14 statistics.
 
 ## Release documentation

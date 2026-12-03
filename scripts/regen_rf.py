@@ -41,6 +41,7 @@ and the `[competitors]` extra installed.
 """
 from __future__ import annotations
 
+import argparse
 import subprocess
 import sys
 from pathlib import Path
@@ -48,7 +49,11 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
-def main() -> int:
+def main(argv=None) -> int:
+    # No options: the parser exists so `--help` prints this usage instead of
+    # starting a multi-hour training run.
+    argparse.ArgumentParser(description=__doc__,
+                            formatter_class=argparse.RawDescriptionHelpFormatter).parse_args(argv)
     cfg = REPO_ROOT / "configs" / "r14_random_forest.yaml"
     if not cfg.exists():
         sys.exit(f"ERROR: config not found: {cfg}")

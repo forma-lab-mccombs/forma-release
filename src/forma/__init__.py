@@ -29,4 +29,4 @@ the companion package ``proforma20q``; this package supplies the Forma model,
 the tuple-view dataset/collators, and the checkpoint -> forecast inference path.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

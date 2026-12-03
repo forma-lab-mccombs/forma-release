@@ -5,7 +5,7 @@ published camera-ready (R14) numbers. Run 2026-11-13 against the canonical
 build (`r14_node_optionD_indfe_val8`) and the canonical forecast store, with the
 code of this repository at the commit that adds this record.
 
-Scored companion: **`proforma-20q` R14 release** (branch `r14-camera-ready`; its merge commit is pinned here once that PR lands). Pin this commit when
+Scored companion: **`proforma-20q` R14 release**, [proforma-20q#10](https://github.com/forma-lab-mccombs/proforma-20q/pull/10), branch `r14-camera-ready` at `4db0995` (not yet merged; replace with the merge commit once it lands). Pin this commit when
 reproducing — scores are only comparable against a fixed evaluator version.
 
 **Summary: every number checked reproduces exactly.** The Hub checkpoints are byte-identical to the fleet's output. Panel A (Forma, both FFNNs) and Panel C (Laplace and Gaussian mixture NLL, CRPS, coverage) reproduce the research pipeline as exact doubles. The two evaluators agree bit for bit on Forma's R² and MAE. Every result below is on the published common sample
@@ -74,7 +74,7 @@ exact doubles. The Forma row's density scores from the same pass: NLL
 NLL here is the moment-matched single Gaussian. The exact mixture NLL
 (0.6752897045825152) is the one in §3.
 
-## 3. Table 1 Panel C — density track (Laplace, exact 5-seed mixture)
+## 3. Table 1 Panel C — density track (exact 5-seed mixtures)
 
 Ten per-seed forecasts (`forma_fgrid` and `forma_lap05_fgrid`, seeds 60–64)
 with their `.nll.json` sidecars, scored from cold caches with the commands in
@@ -86,12 +86,18 @@ with their `.nll.json` sidecars, scored from cold caches with the commands in
 | Laplace mixture CRPS | 0.29522935224139835 | 0.295 |
 | Coverage 50 / 80 / 90 / 95% | 0.6415 / 0.8539 / 0.9169 / 0.9476 | — |
 | Mean PIT | 0.5169 | — |
-| Gaussian mixture NLL (for reference) | 0.6752897045825152 | 0.675 |
+| Gaussian mixture NLL | 0.6752897045825152 | 0.675 |
+| Gaussian mixture CRPS | 0.31491484302356426 | — |
+| Gaussian coverage 50 / 80 / 90 / 95% | 0.7109 / 0.8870 / 0.9317 / 0.9543 | 71.1 / 88.7 / 93.2 / 95.4% |
+| Gaussian mixture z̄² | 1.0918 | 1.09 |
 | n | 379,859,933 | 379,859,933 |
 
-`coverage_by_horizon.csv` and `pit_hist_by_horizon.csv` from this run are
-**identical, line for line**, to the committed
-`results_panels/full_sample_likelihood/forma_lap05_fgrid_calibration/` files (the repository stores them with LF line endings).
+`scripts/mixture_calibration.py` was run once per family (`--family
+forma_lap05_fgrid`, then `--family forma_fgrid`). Both runs' `coverage_by_horizon.csv` and
+`pit_hist_by_horizon.csv` are **identical, line for line**, to the committed
+files: `results_panels/full_sample_likelihood/forma_lap05_fgrid_calibration/`
+for Laplace and `results_panels/full_sample_likelihood/` for Gaussian. (The
+repository stores them with LF line endings.)
 The Forma columns of `mixture_nll__global.csv` and `mixture_nll__by_horizon.csv`
 are equal value for value to the committed ones. (The committed files also
 carry the two FFNN mixture columns, which this pass did not include.)
@@ -147,7 +153,11 @@ The Forma mixture parquet scored by both evaluators on the published mask:
 The two are the same IEEE doubles; they differ only in how many digits each
 evaluator prints. The `naive` and `fade` reference
 rows from `proforma20q evaluate --against baselines` agree with the research
-pipeline's values to the last bit, except fade, which differs by one ulp. The column
+pipeline's values to the last bit, except fade, which differs by one ulp. The
+R14 ElasticNet forecast, scored with `proforma20q evaluate` on the same mask
+(in the companion's R14 PR), gives
+R² 0.28248669203808174 / MAE 0.4488147199216988 (n 379,859,933), equal to the
+research pipeline's `sklearn_elasticnet` row (paper: 0.282). The column
 statistics of the released mixture match `checksums/canonical_column_stats.json`
 on all 2,497 checked columns (0 drift).
 
@@ -166,8 +176,9 @@ on all 2,497 checked columns (0 drift).
   inference needs the GPU environment the fleet ran on (R13 measured ~91 h per
   seed on a CPU-only machine). Checkpoint integrity is established by the byte
   comparison in §1 instead.
-- **ElasticNet.** Not re-run on the R14 build (it exhausts memory with
-  `n_jobs=-1` at full scale). The paper's 0.282 is quoted from the research run.
+- **ElasticNet re-fitting.** The R14 ElasticNet forecast is re-scored (§6), but
+  the model was not re-fit: `proforma20q baselines --which elasticnet` exhausts
+  memory at full scale with `n_jobs=-1`.
 - **Chronos-2 and the LLM column.** Not re-scored. The camera-ready LLM column
   is the archived R13-prompt responses re-normalized onto the R14 build
   (`scripts/llm/llm_renormalize.py`); the responses themselves are not
