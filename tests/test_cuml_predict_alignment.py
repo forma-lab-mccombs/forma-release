@@ -89,7 +89,12 @@ def _fitted():
 
 
 def _sorted(df):
-    return df.sort_values(SORT_KEYS).reset_index(drop=True)
+    # String columns (target, model) as object: the in-memory frame's string dtype is
+    # pandas' default (str under pandas 3, object before), while fastparquet reads the
+    # streamed file back as object either way. The values, not the reader's dtype,
+    # are under test.
+    strings = {c: object for c in df.columns if pd.api.types.is_string_dtype(df[c].dtype)}
+    return df.astype(strings).sort_values(SORT_KEYS).reset_index(drop=True)
 
 
 def _forecast(model, test, tmp_path=None):

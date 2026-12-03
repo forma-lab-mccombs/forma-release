@@ -79,7 +79,7 @@ the competitor, Chronos, and LLM paths pull their own stacks via the extras abov
 
 ```bash
 pip install -e '/path/to/forma-release[llm,dev]'   # pytest + the LLM-harness deps the suite imports
-python -m pytest tests/                            # expect: 321 passed, 4 skipped (Windows, no cuML)
+python -m pytest tests/                            # expect: 332 passed, 4 skipped (Windows, no cuML)
 ```
 
 (`[llm]` matters: the harness tests import `httpx` from that extra. On a plain
@@ -96,8 +96,16 @@ against the submission schema. If that one passes, the plumbing works.
 
 ### Reproducing the recorded environment
 
-The published numbers in [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) were produced
-with the versions pinned in [`requirements-lock.txt`](requirements-lock.txt):
+The R14 numbers in [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) were produced in
+the environment its §8 records: Python 3.12.4, numpy 2.3.2, pandas 2.2.3,
+pyarrow 24.0.0, scipy 1.15.1, torch 2.7.1+cu126, with Lightning 2.5.2 (§1). Pin
+those versions when you want the environment behind the recorded digits.
+
+[`requirements-lock.txt`](requirements-lock.txt) is **not** that environment. It
+holds the direct pins of the earlier R13 acceptance run (numpy 2.4.2,
+pandas 2.2.3, pyarrow 23.0.1, torch 2.10.0 CPU). It is kept as a known-good
+install on the same pandas major as the recorded digits, not as their exact
+environment:
 
 ```bash
 pip install -r requirements-lock.txt
@@ -105,10 +113,10 @@ pip install -e . --no-deps
 ```
 
 `pyproject.toml` deliberately keeps runtime ranges loose (with upper bounds only
-at the next major) so the package installs on a current scientific-Python stack —
-CI exercises it on considerably newer releases than the lockfile. Use the
-lockfile when you want the exact environment behind the recorded digits; use the
-plain install for everything else.
+at the next major) so the package installs on a current scientific-Python stack.
+CI installs unpinned and so runs on considerably newer releases than either
+environment above (currently pandas 3). Use the plain install for everything
+else.
 
 ## Getting the weights
 
@@ -197,8 +205,8 @@ by `mixture_calibration.py`.
 | **Table 1 — FFNN (linear / large)** | `python scripts/predict_ffnn.py --variant linear` (and `large`) → materialize → `proforma20q evaluate … --sample-mask <mask>` (Full R² **0.281 / 0.239**). Weights are not shipped; forecasts regenerate from the configs (seeds 60–64; CV-selected epochs: linear 8, large 2). |
 | **Table 1 — Random Forest** | `python scripts/regen_rf.py` → `proforma20q evaluate …` (GPU/cuML; see script header). The camera-ready forests ran **unseeded**: cuML 25.12 dropped `random_state` through the wrapper, so a rerun reproduces the protocol, not the published forests bit for bit (the wrapper now passes the seed and warns if it is dropped). |
 | **Table 1 — Chained GBM (L1 / L2)** | `python scripts/regen_gbm.py` → `proforma20q evaluate …` (requires the `pf_full_glm` build; see script header) |
-| **Table 1 — Chronos-2** | `python -m forma.train --config configs/r14_chronos2_raw12q.yaml --forecast-splits test`; Panel C CRPS via `python scripts/chronos_quantile_calibration.py …` |
-| **Table 1 — LLM column** | pin the sample (no spend) on the **R13** build it was drawn from (build it with proforma-20q at commit `645ef94`; the pinned R14 companion cannot produce it): `python scripts/llm/llm_benchmark.py --build-origins-only --source tuples --present-in-q0 --sample-mode var-block --n-firms 133 --min-block 4 --max-block 20 --seed 20260615 --noise-subset-size 200 --data-dir <r13 data-root> --feature-set pf_full --dataset r13_node_optionD_indfe_val8` (verify fingerprint `5715abbe3f9f5c3f`), then run each arm/model: `… --origins-file <origins.csv> --expect-origins-sha 5715abbe3f9f5c3f --prompt-version {unstructured,structured} --model {claude-opus-4-8,claude-sonnet-5,gpt-5.5} --batch`. The camera-ready column re-scores the archived responses on R14 without new API calls: `python scripts/llm/llm_renormalize.py --csv <archived>/*_predictions.csv --processed-dir <r14 build> --dataset-tag r14_node_optionD_indfe_val8 --out-dir <pool>/forecasts` (see [the LLM column on R14](#the-llm-column-on-r14)). |
+| **Table 1 — Chronos-2** | `python -m forma.train --config configs/r14_chronos2_raw12q.yaml --forecast-splits test`; Panel C CRPS via `python scripts/chronos_quantile_calibration.py …`; degenerate-σ share via `python scripts/chronos_degenerate_share.py …` |
+| **Table 1 — LLM column** | pin the sample (no spend) on the **R13** build it was drawn from (build it with proforma-20q at commit `645ef94`; the pinned R14 companion cannot produce it): `python scripts/llm/llm_benchmark.py --build-origins-only --source tuples --present-in-q0 --sample-mode var-block --n-firms 133 --min-block 4 --max-block 20 --seed 20260615 --noise-subset-size 200 --data-dir <r13 data-root> --feature-set pf_full --dataset r13_node_optionD_indfe_val8` (verify fingerprint `5715abbe3f9f5c3f`; a fresh WRDS pull can differ, see the R14 note linked below), then run each arm/model: `… --origins-file <origins.csv> --expect-origins-sha 5715abbe3f9f5c3f --prompt-version {unstructured,structured} --model {claude-opus-4-8,claude-sonnet-5,gpt-5.5} --batch`. The camera-ready column re-scores the archived responses on R14 without new API calls: `python scripts/llm/llm_renormalize.py --csv <archived>/*_predictions.csv --processed-dir <r14 build> --dataset-tag r14_node_optionD_indfe_val8 --out-dir <pool>/forecasts` (see [the LLM column on R14](#the-llm-column-on-r14)). |
 | **Table 1 — Naive / Fade / ElasticNet** | `proforma20q baselines --which naive,fade,elasticnet` (reference baselines shipped by the benchmark package) |
 | **T1 / F1 Diebold-Mariano stars** | `python scripts/dm_tests.py --exp_dir <pool> --reference forma_fgrid__pf_full` (quarter-clustered, Newey-West h−1, HLN-corrected) |
 
@@ -253,7 +261,9 @@ values. All 2,103 origins and every row are kept. Two consequences:
   `--build-origins-only` with `--dataset r13_node_optionD_indfe_val8` to recover
   fingerprint `5715abbe3f9f5c3f`. Drawn on R14 the same seed gives a different sample,
   because the eligible pool grew from 321,892 origins / 12,230 firms to
-  370,934 / 13,299.
+  370,934 / 13,299. Even at `645ef94`, a fresh WRDS pull is a different Compustat
+  vintage from the paper's, so the firm universe and the fingerprint can differ;
+  the fingerprint check then fails loudly rather than silently.
 - **87 of the 2,103 origins (4.1%) saw less history than the R14 build holds.**
   Their R13 prompts left blank 11,906 history cells that R14 fills: the
   quarters the dropped CRSP trim restores. A fresh run on R14 prompts would
@@ -372,11 +382,20 @@ Hub-hosted files **and** of the fleet's own outputs; use them to verify a downlo
 > **Public names vs config names.** The Hub publishes the Gaussian family
 > (`forma_fgrid` in configs, forecasts and `--family`) as `forma_gaussian_*` and
 > the Laplace family (`forma_lap05_fgrid`) as `forma_laplace_*`. Earlier versions
-> of this table listed config-style names that were never the Hub's paths.
+> of this table listed the config-style names (`forma_fgrid_seed*`,
+> `forma_lap05_fgrid_seed*`), which the Hub used only briefly during R13.
 > `predict_forma.py` reads the Hub names, and refuses a checkpoint found only
 > under the R13-era `{family}_seed{seed}.ckpt` name unless you pass
 > `--allow-legacy-checkpoint-names`. Superseded R13 checkpoints stay at the
 > `r13` revision of the Hub repo; they are not valid against the R14 statistics.
+> That revision used the **same** `forma_{gaussian,laplace}_seed*.ckpt` names, so
+> an earlier download sits exactly where `--family` looks. `--family` therefore
+> also hashes each checkpoint it resolves: it refuses one whose sha256 is a
+> published R13 checkpoint's (re-fetch with `hf download … --force-download`, or
+> pass `--allow-r13-checkpoints` to run it anyway), and warns on stderr about one
+> that matches no published checkpoint. The digests it checks are the Hub's own
+> (each file's LFS sha256 at `main` and at `r13`); they are listed in
+> `scripts/predict_forma.py`.
 
 ## Release documentation
 

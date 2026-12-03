@@ -320,9 +320,16 @@ def resolve_id_map_path(
 ) -> Path:
     """Single source of truth for the firm/account/industry id-map paths.
 
-    ``data.{which}_id_map_path`` if set, else ``<processed_dir>/{which}_id_map.csv``
-    (``processed_dir`` defaults to ``data.processed_dir``, then
-    ``data/processed``). The id maps are append-only registries that
+    ``data.{which}_id_map_path`` if set, else the build's own map in
+    ``processed_dir`` (which defaults to ``data.processed_dir``, then
+    ``data/processed``). proforma-20q's build writes
+    ``{which}_id_map__<suffix>.csv`` (``<suffix>`` = :func:`dataset_suffix` of
+    ``data.feature_set`` / ``data.dataset_tag``; upstream gh#13), so that name
+    is preferred and the unsuffixed ``{which}_id_map.csv`` of older layouts is
+    the fallback, as in scripts/llm/llm_tuple_source.build_id_map_path. When
+    neither exists the suffixed path is returned, so a missing-file error names
+    the file the build writes. Without ``data.feature_set`` there is no suffix
+    and the unsuffixed name is used. The id maps are append-only registries that
     make_dataset extends and the tuples' integer ids index into, so they
     belong to the build in ``processed_dir``. An explicit path whose parent
     directory is not ``processed_dir`` itself raises -- including a file in a
@@ -341,15 +348,22 @@ def resolve_id_map_path(
     key = f"{which}_id_map_path"
     explicit = data_config.get(key)
     if not explicit:
-        return processed_dir / ID_MAP_FILENAMES[which]
+        plain = processed_dir / ID_MAP_FILENAMES[which]
+        feature_set = data_config.get("feature_set")
+        if not feature_set:
+            return plain
+        suffix = dataset_suffix(feature_set, data_config.get("dataset_tag"))
+        suffixed = processed_dir / f"{Path(ID_MAP_FILENAMES[which]).stem}__{suffix}.csv"
+        return plain if not suffixed.exists() and plain.exists() else suffixed
     path = Path(explicit)
     if path.parent.resolve() != processed_dir.resolve():
         raise ValueError(
             f"data.{key}={str(explicit)!r} is not inside data.processed_dir="
             f"{str(processed_dir)!r}. The id maps belong to the build in processed_dir; "
             f"reading/writing another directory's maps mixes builds. Point {key} into "
-            f"processed_dir or drop it (it defaults to "
-            f"<processed_dir>/{ID_MAP_FILENAMES[which]})."
+            f"processed_dir or drop it (it defaults to the build's "
+            f"<processed_dir>/{Path(ID_MAP_FILENAMES[which]).stem}__<suffix>.csv, "
+            f"else <processed_dir>/{ID_MAP_FILENAMES[which]})."
         )
     return path
 

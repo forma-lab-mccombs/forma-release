@@ -172,11 +172,14 @@ def test_same_build_round_trip_passes_gate(tmp_path):
     got = pd.read_parquet(out / "llm_v8_q0__synthmodel__pf_full__test__predictions.parquet", engine="fastparquet")
     assert list(got.columns) == renorm.OUT_COLS
     assert got.dtypes["firm_id"] == np.int64 and str(got.dtypes["quarter"]).startswith("datetime64")
-    # The written file itself, frame for frame against the published parquet.
+    # The written file itself, frame for frame against the published parquet. target
+    # as object on both sides: which string dtype fastparquet reads back depends on
+    # the writer and the pandas/fastparquet versions (str vs object under pandas 3).
     want = pd.read_parquet(tmp_path / "arch" / "llm_v8_q0__synthmodel__pf_full__test__predictions.parquet",
                            engine="fastparquet")
-    pd.testing.assert_frame_equal(got.sort_values(renorm.KEY).reset_index(drop=True),
-                                  want.sort_values(renorm.KEY).reset_index(drop=True), check_dtype=True)
+    pd.testing.assert_frame_equal(
+        got.astype({"target": object}).sort_values(renorm.KEY).reset_index(drop=True),
+        want.astype({"target": object}).sort_values(renorm.KEY).reset_index(drop=True), check_dtype=True)
 
 
 CELL = "llm_v8_q0__synthmodel"
@@ -332,13 +335,18 @@ def test_drops_are_counted_by_reason_and_fail_the_gate(tmp_path):
 
 
 def test_csv_floats_are_parsed_round_trip_exact(tmp_path):
-    """Non-dyadic pred_raw values that pandas' default CSV parser reads one ulp off."""
+    """Non-dyadic pred_raw values that pandas' default CSV parser reads one ulp off
+    (pandas < 3; pandas 3's default is exact)."""
     b = write_build(tmp_path / "b13")
     keys = [(gv, q, t, h) for gv in FIRMS for q in ORIGIN_Q for t in ("revtq", "cogsq", "niq") for h in (1, 2, 3)]
     rows = [(*k, 1234.5678901234567 + i * 111.11111111111111) for i, k in enumerate(keys)]
     csv = write_archive(tmp_path / "arch", b, rows=rows)
     raw_default = pd.read_csv(csv)["pred_raw"].to_numpy()
-    assert (raw_default != np.array([r[4] for r in rows])).any()   # the fixture really exercises the parser
+    if int(pd.__version__.split(".")[0]) < 3:
+        # The fixture really exercises the parser. pandas 3's default parser is
+        # exact, so there the precondition cannot hold; the exactness checks below
+        # still pin the script's own parse.
+        assert (raw_default != np.array([r[4] for r in rows])).any()
     out = tmp_path / "out"
     assert run_renorm(csv, b, out, "--check-against", str(tmp_path / "arch"), "--require-match") == 0
     rep = read_report(out)["cells"][0]

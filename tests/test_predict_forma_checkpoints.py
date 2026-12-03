@@ -30,9 +30,12 @@ forma_lap05_fgrid); the script used to look only for ``{family}_seed{seed}.ckpt`
 so a reviewer who downloaded the weights as documented could not run it. That
 legacy name is also how the R13 checkpoints were named, so a file found only under
 it is refused unless ``--allow-legacy-checkpoint-names`` is passed: an upgraded R13
-checkout must not silently run R13 weights with R14 configs. Data-free: the
-checkpoint files are empty placeholders, nothing is loaded.
+checkout must not silently run R13 weights with R14 configs. The R13 Hub revision
+used the R14 names too, so the resolved file is also identified by its sha256
+against the published R13/R14 sets. Data-free: the checkpoint files are small
+placeholders whose digests the tests patch into those sets; nothing is loaded.
 """
+import hashlib
 import importlib.util
 from pathlib import Path
 
@@ -114,3 +117,81 @@ def test_missing_checkpoint_lists_every_name_tried(tmp_path):
     assert "forma_gaussian_seed64.ckpt" in msg
     assert str(tmp_path / "checkpoints" / "forma_gaussian_seed64.ckpt") in msg
     assert "hf download" in msg
+
+
+# ── content check: R13 weights sit under the R14 Hub names ─────────────────────
+
+def _fake_digests(monkeypatch, r13, r14):
+    """Point the known-digest sets at fake files' contents: {hub name: bytes}."""
+    monkeypatch.setattr(pf, "R13_CHECKPOINT_SHA256",
+                        {n: hashlib.sha256(b).hexdigest() for n, b in r13.items()})
+    monkeypatch.setattr(pf, "R14_CHECKPOINT_SHA256",
+                        {n: hashlib.sha256(b).hexdigest() for n, b in r14.items()})
+
+
+def test_known_digests_cover_every_hub_name_once():
+    names = {pf.HUB_CHECKPOINTS[f].format(seed=s) for f in pf.FAMILIES for s in pf.SEEDS}
+    assert set(pf.R13_CHECKPOINT_SHA256) == set(pf.R14_CHECKPOINT_SHA256) == names
+    digests = list(pf.R13_CHECKPOINT_SHA256.values()) + list(pf.R14_CHECKPOINT_SHA256.values())
+    assert len(set(digests)) == 20 and all(len(d) == 64 for d in digests)
+
+
+def test_r13_weights_under_the_hub_name_are_refused(tmp_path, monkeypatch):
+    _fake_digests(monkeypatch, r13={"forma_gaussian_seed60.ckpt": b"r13 weights"},
+                  r14={"forma_gaussian_seed60.ckpt": b"r14 weights"})
+    ckpt = tmp_path / "forma_gaussian_seed60.ckpt"
+    ckpt.write_bytes(b"r13 weights")
+    assert pf.resolve_checkpoint(tmp_path, "forma_fgrid", 60) == ckpt   # the name passes
+    with pytest.raises(SystemExit) as ei:
+        pf.check_checkpoint_content(ckpt, "forma_fgrid", 60)
+    msg = str(ei.value.code)
+    assert "R13" in msg and hashlib.sha256(b"r13 weights").hexdigest() in msg
+    assert "hf download" in msg and "--allow-r13-checkpoints" in msg
+
+
+def test_r13_weights_with_opt_in_are_used_with_a_warning(tmp_path, monkeypatch, capsys):
+    _fake_digests(monkeypatch, r13={"forma_laplace_seed62.ckpt": b"r13"}, r14={})
+    ckpt = tmp_path / "forma_laplace_seed62.ckpt"
+    ckpt.write_bytes(b"r13")
+    pf.check_checkpoint_content(ckpt, "forma_lap05_fgrid", 62, allow_r13=True)
+    err = capsys.readouterr().err
+    assert "WARNING" in err and "R13" in err
+
+
+def test_r13_weights_under_the_legacy_name_are_refused_even_with_its_opt_in(tmp_path, monkeypatch):
+    """--allow-legacy-checkpoint-names accepts the name; the content check still runs."""
+    _fake_digests(monkeypatch, r13={"forma_laplace_seed63.ckpt": b"r13"}, r14={})
+    (tmp_path / "forma_lap05_fgrid_seed63.ckpt").write_bytes(b"r13")
+    ckpt = pf.resolve_checkpoint(tmp_path, "forma_lap05_fgrid", 63, allow_legacy=True)
+    with pytest.raises(SystemExit):
+        pf.check_checkpoint_content(ckpt, "forma_lap05_fgrid", 63)
+
+
+def test_r14_weights_pass_silently(tmp_path, monkeypatch, capsys):
+    _fake_digests(monkeypatch, r13={"forma_gaussian_seed61.ckpt": b"r13"},
+                  r14={"forma_gaussian_seed61.ckpt": b"r14"})
+    ckpt = tmp_path / "forma_gaussian_seed61.ckpt"
+    ckpt.write_bytes(b"r14")
+    pf.check_checkpoint_content(ckpt, "forma_fgrid", 61)
+    assert capsys.readouterr().err == ""
+
+
+def test_another_r14_checkpoint_under_this_name_is_refused(tmp_path, monkeypatch):
+    _fake_digests(monkeypatch, r13={}, r14={"forma_gaussian_seed61.ckpt": b"g61",
+                                            "forma_laplace_seed61.ckpt": b"l61"})
+    ckpt = tmp_path / "forma_gaussian_seed61.ckpt"
+    ckpt.write_bytes(b"l61")
+    with pytest.raises(SystemExit) as ei:
+        pf.check_checkpoint_content(ckpt, "forma_fgrid", 61)
+    assert "forma_laplace_seed61.ckpt" in str(ei.value.code)
+
+
+def test_unknown_weights_are_used_with_a_warning(tmp_path, monkeypatch, capsys):
+    _fake_digests(monkeypatch, r13={"forma_gaussian_seed64.ckpt": b"r13"},
+                  r14={"forma_gaussian_seed64.ckpt": b"r14"})
+    ckpt = tmp_path / "forma_gaussian_seed64.ckpt"
+    ckpt.write_bytes(b"a local re-train")
+    pf.check_checkpoint_content(ckpt, "forma_fgrid", 64)
+    err = capsys.readouterr().err
+    assert "WARNING" in err and "matches no published checkpoint" in err
+    assert hashlib.sha256(b"a local re-train").hexdigest() in err

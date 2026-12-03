@@ -63,7 +63,8 @@ timestamp[us]): every key column is cast on read to one canonical type (firm_id,
 target -> large_string, forecast_horizon -> int64), and a cast that would lose
 information (a fractional horizon, say) is an error. The quarter key is its
 calendar quarter, as in eval: an end-of-quarter stamp in any unit (train.py's
-23:59:59.999999999 [ns] under pandas < 3, the forecasts' 23:59:59.999999 [us])
+23:59:59.999999999 [ns] under pandas < 3, the forecasts' 23:59:59.999999 [us],
+which is also what pandas 3 writes, and that same stamp upcast to [ns])
 becomes the one canonical timestamp[us] 23:59:59.999999, and a quarter value that
 is not an end-of-quarter stamp is an error.
 
@@ -199,9 +200,13 @@ def canonical_quarter(col: pa.ChunkedArray | pa.Array, label: str) -> pa.Chunked
     timestamp[us] 23:59:59.999999 of the quarter's last day. The calendar quarter IS
     the key, as in eval (src/eval_cache.py canon_quarters): train.py's
     PeriodIndex.end_time writes 23:59:59.999999999 [ns] under pandas < 3 (R13's FFNN
-    seeds and Gaussian seed 61), other forecasts 23:59:59.999999 [us]. A value is
-    accepted iff it is the quarter's last tick in its own unit; anything else (a
-    mid-quarter date, midnight, 23:59:59 in a sub-second unit) is an error."""
+    seeds and Gaussian seed 61) and 23:59:59.999999 [us] under pandas 3, as do the
+    other forecasts. A value is accepted iff it is the quarter's last tick in its
+    own unit, or the last ms/us tick held in a finer unit (pandas 3's [us] stamp
+    upcast to [ns] by a concat with a pandas < 3 frame or an astype is
+    23:59:59.999999000 [ns]: the same instant as the accepted [us] stamp).
+    Anything else (a mid-quarter date, midnight, 23:59:59 in a sub-second unit,
+    one ns short of the last tick) is an error."""
     if not pa.types.is_timestamp(col.type) or col.type.tz is not None:
         raise MixtureError(f"{label}: quarter must be a tz-naive timestamp, not {col.type}")
     unit = col.type.unit
@@ -209,12 +214,15 @@ def canonical_quarter(col: pa.ChunkedArray | pa.Array, label: str) -> pa.Chunked
     t = uniq.cast(pa.int64()).to_numpy()
     months = t.view(f"datetime64[{unit}]").astype("datetime64[M]").astype(np.int64)
     next_start = (months - months % 3 + 3).astype("datetime64[M]")
-    bad = t + 1 != next_start.astype(f"datetime64[{unit}]").astype(np.int64)
+    per_second = {"s": 1, "ms": 10 ** 3, "us": 10 ** 6, "ns": 10 ** 9}
+    tick_units = {"s": ["s"], "ms": ["ms"], "us": ["us", "ms"], "ns": ["ns", "us", "ms"]}[unit]
+    last_ticks = [per_second[unit] // per_second[u] for u in tick_units]
+    bad = ~np.isin(next_start.astype(f"datetime64[{unit}]").astype(np.int64) - t, last_ticks)
     if bad.any():
         bad_values = uniq.filter(pa.array(bad))
         n_rows = pc.sum(pc.is_in(col, value_set=bad_values)).as_py()
         raise MixtureError(f"{label}: {n_rows:,} quarter value(s) are not end-of-quarter stamps (the "
-                           f"quarter's last {unit} tick), e.g. {bad_values[0]}")
+                           f"quarter's last {'/'.join(tick_units)} tick), e.g. {bad_values[0]}")
     eoq = pa.array(next_start.astype("datetime64[us]").astype(np.int64) - 1).cast(pa.timestamp("us"))
     return pc.take(eoq, pc.index_in(col, value_set=uniq))
 

@@ -33,11 +33,11 @@ classifiers = [
 #     pip install -e /path/to/proforma-20q
 # See README "Install".
 #
-# Ranges stay deliberately wide (CI exercises considerably newer releases than
-# the lockfile) but every one carries an upper bound at the next MAJOR: without
-# them a reviewer following this file silently lands on a different pandas major
-# than the one behind the published digits. `requirements-lock.txt` pins the
-# exact recorded environment when that matters.
+# Ranges stay deliberately wide (CI installs unpinned and exercises considerably
+# newer releases than the recorded environment) but every one carries an upper
+# bound at the next MAJOR. The R14 digits' environment is in docs/ACCEPTANCE.md §8;
+# `requirements-lock.txt` pins the earlier R13 run's (see README "Reproducing the
+# recorded environment").
 dependencies = [
     "numpy>=2,<3",
     "pandas>=2.2,<4",

@@ -53,7 +53,9 @@ def msm():
 
 def _keys(n_firms=30, targets=("atq", "revtq", "niq"), horizons=4):
     firms = [f"{1000 + 7 * i:06d}" for i in range(n_firms)]
-    quarters = pd.PeriodIndex(["2010Q1", "2010Q2"], freq="Q").end_time
+    # The quarter's last ns tick, as PeriodIndex.end_time stamps it under pandas < 3
+    # (pandas 3 stamps the last us tick); _write truncates it to each file's unit.
+    quarters = pd.DatetimeIndex(["2010-04-01", "2010-07-01"]).as_unit("ns") - pd.Timedelta(1, "ns")
     rows = [(f, t, q, h) for f in firms for t in targets for q in quarters for h in range(1, horizons + 1)]
     return pd.DataFrame(rows, columns=KEYS)
 
@@ -154,13 +156,17 @@ def test_mixes_seeds_whose_key_types_differ(msm, tmp_path):
 
 def test_seeds_written_by_the_train_py_path_mix(msm, tmp_path):
     """train.py stamps quarters with qoff_to_quarter_end (PeriodIndex.end_time): under
-    this env's pandas < 3 that is 23:59:59.999999999 [ns], which a safe [ns] -> [us]
-    cast refuses. Every R13 FFNN seed is written that way."""
+    pandas < 3 that is 23:59:59.999999999 [ns], which a safe [ns] -> [us] cast
+    refuses (every R13 FFNN seed is written that way); under pandas 3 it is
+    23:59:59.999999 [us]. Either must mix."""
     from forma.data.quarters import qoff_to_quarter_end
     seeds = (60, 61, 62)
     qoff = np.array([161, 162, 177])
     eoq = qoff_to_quarter_end(qoff)
-    assert eoq.dtype == "datetime64[ns]" and (eoq.nanosecond == 999).all()
+    unit = np.datetime_data(eoq.dtype)[0]
+    assert unit == ("ns" if int(pd.__version__.split(".")[0]) < 3 else "us")
+    nxt = eoq + pd.Timedelta(1, unit)                  # the quarter's last tick in its unit
+    assert (nxt.is_quarter_start & (nxt == nxt.normalize())).all()
     src = tmp_path / "src"
     src.mkdir()
     frames = {}
@@ -176,7 +182,7 @@ def test_seeds_written_by_the_train_py_path_mix(msm, tmp_path):
         pq.write_table(pa.Table.from_pandas(df, preserve_index=False),
                        src / f"ffnn_large_b50__pf_full__{s}__test__predictions.parquet")
     assert pq.read_schema(src / "ffnn_large_b50__pf_full__60__test__predictions.parquet").field(
-        "quarter").type == pa.timestamp("ns")
+        "quarter").type == pa.timestamp(unit)
     assert msm.main(["--src", str(src), "--dest", str(tmp_path / "out"), "--buckets", "3",
                      "--arm", "ffnn_large_b50__pf_full__*__test__predictions.parquet"]) == 0
     out = tmp_path / "out" / "ffnn_large_b50__pf_full__test__predictions.parquet"
@@ -207,8 +213,29 @@ def test_accepts_end_of_quarter_stamps_in_any_unit(msm, tmp_path, unit):
                                   _expected(frames, seeds)[0][keys.sort_values(KEYS).index.to_numpy()])
 
 
+def test_accepts_a_coarser_units_last_tick_held_in_a_finer_unit(msm, tmp_path):
+    """pandas 3 stamps 23:59:59.999999 [us]; upcast to [ns] (a concat with a pandas < 3
+    frame, an astype) it is 23:59:59.999999000 [ns], the same instant. Likewise the
+    last ms tick. Both canonicalize to the [us] stamp."""
+    seeds = (60, 61, 62)
+    src, keys, frames = _make_arm(tmp_path, arm="forma_fgrid", seeds=seeds)
+    for s, coarse in ((61, "us"), (62, "ms")):
+        df = frames[s].copy()
+        df["quarter"] = df["quarter"].dt.floor(coarse)          # still [ns]: .999999000 / .999000000
+        assert df["quarter"].dtype == "datetime64[ns]" and (df["quarter"].dt.nanosecond == 0).all()
+        _write(df, src / f"forma_fgrid__pf_full__{s}__test__predictions.parquet", ts_unit="ns")
+    assert msm.main(["--src", str(src), "--dest", str(tmp_path / "out"),
+                     "--arm", "forma_fgrid__pf_full__*__test__predictions.parquet"]) == 0
+    out = tmp_path / "out" / "forma_fgrid__pf_full__test__predictions.parquet"
+    got = _read_sorted(out)
+    np.testing.assert_array_equal(got["prediction"].to_numpy(),
+                                  _expected(frames, seeds)[0][keys.sort_values(KEYS).index.to_numpy()])
+    assert set(pd.Series(got["quarter"]).dt.strftime("%H:%M:%S.%f")) == {"23:59:59.999999"}
+
+
 @pytest.mark.parametrize("unit, stamp", [
     ("ns", "2010-03-31 23:59:59.999999998"),
+    ("ns", "2010-03-31 23:59:59.999998"),
     ("us", "2010-03-31 23:59:59"),
     ("us", "2010-03-31 00:00:00"),
     ("us", "2010-04-01 00:00:00"),

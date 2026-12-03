@@ -608,7 +608,8 @@ class ChronosRawTSModel(ChronosTSModel):
         # Id maps belong to the build in processed_dir (was a hard-coded
         # data/processed default, so a build elsewhere decoded with the wrong maps).
         # Same resolver as train/make_dataset: data.*_id_map_path if set (must sit
-        # in processed_dir), else <processed_dir>/*_id_map.csv.
+        # in processed_dir), else the build's <processed_dir>/*_id_map__<suffix>.csv,
+        # falling back to an older layout's unsuffixed *_id_map.csv.
         from forma.data.config_utils import resolve_id_map_path
         dm_data_config = getattr(dm, "data_config", None)
         if self.firm_id_map_path is None:

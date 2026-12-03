@@ -42,6 +42,7 @@ same pattern as the research repo's test_deterministic_inference_mask.py.
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import numpy as np
@@ -225,9 +226,10 @@ def test_union_rejects_non_integer_or_null_key_columns():
     far = base.assign(quarter=[500, 501])  # no shared quarter band with `base`
 
     as_str = base.assign(firm_id=["001000", "001001"])
-    with pytest.raises(ValueError, match="'firm_id' in second has non-integer dtype object"):
+    str_dtype = re.escape(str(as_str["firm_id"].dtype))  # object, or str under pandas 3
+    with pytest.raises(ValueError, match=f"'firm_id' in second has non-integer dtype {str_dtype};"):
         union_tuple_splits(base, as_str)
-    with pytest.raises(ValueError, match="non-integer dtype object"):
+    with pytest.raises(ValueError, match=f"non-integer dtype {str_dtype};"):
         union_tuple_splits(as_str, far)  # still raised with no overlap band
 
     as_float = base.assign(firm_id=[1.0, 1.4])  # would truncate to the same key

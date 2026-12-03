@@ -530,6 +530,34 @@ def test_id_map_defaults_to_processed_dir(tmp_path):
     assert resolve_id_map_path({}, "firm", processed_dir=tmp_path) == tmp_path / "firm_id_map.csv"
 
 
+def test_id_map_prefers_the_builds_suffixed_name(tmp_path):
+    """proforma-20q's build writes only {name}__<feature_set>__<tag>.csv; the
+    resolver must find it, and fall back to an older layout's unsuffixed map."""
+    dc = {"processed_dir": str(tmp_path), "feature_set": FS, "dataset_tag": TAG}
+    for which in ("firm", "account", "industry"):
+        suffixed = tmp_path / f"{which}_id_map__{FS}__{TAG}.csv"
+        plain = tmp_path / f"{which}_id_map.csv"
+        # Neither on disk: the name the build writes, so the error names it.
+        assert resolve_id_map_path(dc, which) == suffixed
+        plain.write_text("x\n", encoding="utf-8")
+        assert resolve_id_map_path(dc, which) == plain          # older layout only
+        suffixed.write_text("x\n", encoding="utf-8")
+        assert resolve_id_map_path(dc, which) == suffixed       # both: the build's own
+        plain.unlink()
+        assert resolve_id_map_path(dc, which) == suffixed
+    # No tag: the untagged suffix, as for the processed parquets.
+    assert (resolve_id_map_path({"processed_dir": str(tmp_path), "feature_set": FS}, "firm")
+            == tmp_path / f"firm_id_map__{FS}.csv")
+
+
+def test_id_map_explicit_path_beats_the_suffixed_build_map(tmp_path):
+    (tmp_path / f"firm_id_map__{FS}__{TAG}.csv").write_text("x\n", encoding="utf-8")
+    explicit = tmp_path / "firm_id_map_custom.csv"
+    dc = {"processed_dir": str(tmp_path), "feature_set": FS, "dataset_tag": TAG,
+          "firm_id_map_path": str(explicit)}
+    assert resolve_id_map_path(dc, "firm") == explicit
+
+
 def test_id_map_explicit_inside_processed_dir_kept_verbatim():
     dc = {"processed_dir": "data/processed",
           "account_id_map_path": "data/processed/account_id_map.csv"}

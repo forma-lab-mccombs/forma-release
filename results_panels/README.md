@@ -32,7 +32,9 @@ Full sample (379,859,933 cells).
   its 21 native quantiles). Two Chronos-only files sit beside them.
   `degenerate_sigma_share.csv` is the share of cells whose interval is
   degenerate (σ ≤ 1e-4 in 0.42% of cells, the paper's "~0.4% of cells" that
-  admit no usable log score).
+  admit no usable log score), over the 21-member pool's common sample. It is
+  written by `scripts/chronos_degenerate_share.py` from that pool's eval caches
+  (see its header for the command).
   `saturation_split.csv` splits cells into saturated (a zero-width quantile span
   or a value on the ±6 rail, 0.097% of cells) and interior, with CRPS and
   coverage for each. Chronos' Panel C CRPS is the quantile CRPS; its

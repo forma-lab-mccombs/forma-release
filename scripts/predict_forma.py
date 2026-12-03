@@ -45,6 +45,14 @@ The Hub names the checkpoints by density, not by forecast family:
 were named, so a file found only under it is refused; pass
 ``--allow-legacy-checkpoint-names`` to use it anyway.
 
+A name proves nothing on its own: the R13 Hub revision published its weights
+under the same ``forma_{gaussian,laplace}_seed*.ckpt`` names, so R13 weights
+downloaded earlier sit exactly where ``--family`` looks. ``--family`` therefore
+also hashes each resolved checkpoint (see ``check_checkpoint_content``): one
+whose sha256 is a published R13 checkpoint's is refused (override:
+``--allow-r13-checkpoints``), and one that matches no published checkpoint is
+used with a warning on stderr.
+
 Typical use (one seed):
 
     python scripts/predict_forma.py \
@@ -80,6 +88,7 @@ below); the build's copies are only cross-checked against them.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import sys
 from pathlib import Path
 
@@ -393,6 +402,82 @@ HUB_CHECKPOINTS = {
 FAMILY_DENSITY = {"forma_fgrid": "gaussian", "forma_lap05_fgrid": "laplace"}
 
 
+# sha256 of every checkpoint the Hub repo has published: the LFS object ids that
+# HfApi().list_repo_tree("forma-lab-mccombs/forma", revision=..., recursive=True,
+# expand=True) reports (each file's Hub page shows the same digest). R14 = `main`.
+# R13 = the `r13` tag; those ten blobs are every checkpoint the Hub served before
+# the R14 upload, under the Hub names and, for a while, under the legacy
+# {family}_seed{seed}.ckpt names too.
+R14_CHECKPOINT_SHA256 = {
+    "forma_gaussian_seed60.ckpt": "de1c4c28a46a91bf20e368e98beb425bd194cf85d8f3d1d8e0a19a3f6667b59f",
+    "forma_gaussian_seed61.ckpt": "b774c1dc59aec4fef8b89e39c79cee5fc52e797372914fb23d9b806da8e7ba32",
+    "forma_gaussian_seed62.ckpt": "d26aff9ff2a803e29445e3c753e911a317333faa4293254e1effe4a83a363fb8",
+    "forma_gaussian_seed63.ckpt": "da4c43be724ac8a34094ed172df9765011396b24a9292ca4b84b1834e23e0662",
+    "forma_gaussian_seed64.ckpt": "56361e2602af3527eca143254e778f5a88a66fd7a9499f8dfeb272a255eeea72",
+    "forma_laplace_seed60.ckpt": "cc56203ac22487f02b2720e77250c054a94c277d1cd3a73498cbd36b21fbf542",
+    "forma_laplace_seed61.ckpt": "355ec68f364f578007ac316e4e82089aff3bab2e64d97d5729aa2a7c38790244",
+    "forma_laplace_seed62.ckpt": "f8c6d465d44b141b83f9dff0773ddd6a6fc7ff5ad7d29ebeca5f310a8f78a5e2",
+    "forma_laplace_seed63.ckpt": "a1a447ab687631ab6903a73ecce8bb99e69cc2e3c2ddb9f3eca173939b7dcc11",
+    "forma_laplace_seed64.ckpt": "ed94cb736c1dea20ab0e16313453e634ba1295511a610bb4500fc528cf07cea5",
+}
+R13_CHECKPOINT_SHA256 = {
+    "forma_gaussian_seed60.ckpt": "b46afbf886535d7a0c82b98bbc3bd5070bdc860867c34c83cd5d67c7e270e628",
+    "forma_gaussian_seed61.ckpt": "7ba43b11fd9194e4f7174f8b3a7f17f9f015c4d0b5af63df7a0fedfd5f0e7859",
+    "forma_gaussian_seed62.ckpt": "47761c15e4e7e27ce41ea58f3c003610db335e3cb547f96783df285dbe5c32af",
+    "forma_gaussian_seed63.ckpt": "04753c63405188e984ba58d8585130ccd1ba93b46189c04b4ce93af828c9beb6",
+    "forma_gaussian_seed64.ckpt": "3e324c28d91a790e06166f119e7afd1567e5ee7e96a5e39338c178b89058b950",
+    "forma_laplace_seed60.ckpt": "e28832c0bd73e733091cb74b11e53f0ead4b712d56911e98eb7fdee3056003f7",
+    "forma_laplace_seed61.ckpt": "e98b0e3c2764e5b8cc85ee18f2ae3596f052ac25ffb9e562f9ae41ef07b741ac",
+    "forma_laplace_seed62.ckpt": "5eba41cf8fb99bf0c1b569709c4a54ebf0106c9d3f874052310b6152d0e1b162",
+    "forma_laplace_seed63.ckpt": "fea5339b103f70305c466be62fbac0f35590eb34f585f49d9e0d9387cbd8e51a",
+    "forma_laplace_seed64.ckpt": "e67b6623d05d812c528c0cb61a84de24859ec8f78b5cf10cc44cd426d6e203d8",
+}
+
+
+def file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def check_checkpoint_content(path: Path, family: str, seed: int, allow_r13: bool = False) -> None:
+    """Identify a resolved ``--family`` checkpoint by content, not by name.
+
+    Exits if its sha256 is a published R13 checkpoint's (unless ``allow_r13``; then
+    it warns) or another published R14 checkpoint's (a different seed or family
+    copied under this name). Warns on stderr if it matches no published checkpoint
+    (a local re-train, a re-saved file): it is used, but nothing vouches for it."""
+    hub = HUB_CHECKPOINTS[family].format(seed=seed)
+    digest = file_sha256(path)
+    r13 = {d: n for n, d in R13_CHECKPOINT_SHA256.items()}
+    r14 = {d: n for n, d in R14_CHECKPOINT_SHA256.items()}
+    if digest in r13:
+        what = (f"{path} is the R13 checkpoint {r13[digest]} (sha256 {digest}), which is not "
+                f"valid against the R14 configs and statistics.")
+        if allow_r13:
+            print(f"WARNING: {what} Using it anyway (--allow-r13-checkpoints): every forecast "
+                  f"it produces is wrong for R14.", file=sys.stderr, flush=True)
+            return
+        sys.exit(
+            f"ERROR: {what}\n"
+            f"The R13 Hub revision used the same file names as R14, so an earlier download "
+            f"sits under the name --family looks for. Fetch the R14 weights with\n"
+            f"  hf download forma-lab-mccombs/forma --include \"checkpoints/*\" --local-dir . "
+            f"--force-download\n"
+            f"or pass --allow-r13-checkpoints to run the R13 weights anyway."
+        )
+    if digest in r14:
+        if r14[digest] != hub:
+            sys.exit(f"ERROR: {path} is the R14 checkpoint {r14[digest]} (sha256 {digest}), "
+                     f"not {hub}, which {family} seed {seed} needs.")
+        return
+    print(f"WARNING: {path} (sha256 {digest}) matches no published checkpoint, R14 or R13. "
+          f"It is used as is; check it against README's checkpoint inventory before "
+          f"trusting its forecasts.", file=sys.stderr, flush=True)
+
+
 def legacy_checkpoint_path(checkpoints_dir: Path, family: str, seed: int) -> Path:
     """``{family}_seed{seed}.ckpt``: how the pre-camera-ready (R13) release named
     its checkpoints. A file under this name may hold R13 weights, which are not
@@ -470,6 +555,10 @@ def main() -> int:
                     help="--family: also accept {family}_seed{seed}.ckpt, the name the "
                          "pre-camera-ready (R13) checkpoints used. Off by default so R13 "
                          "weights are never run silently with R14 configs.")
+    ap.add_argument("--allow-r13-checkpoints", action="store_true",
+                    help="--family: run a checkpoint whose sha256 is a published R13 "
+                         "checkpoint's, with a warning. Off by default: R13 weights sit "
+                         "under the same Hub names as R14 and are not valid against R14.")
     ap.add_argument("--validate", action="store_true",
                     help="Run `proforma20q validate` on each produced forecast.")
     ap.add_argument("--firm-map", type=Path, default=None,
@@ -499,6 +588,8 @@ def main() -> int:
             cfg = args.configs_dir / FAMILIES[args.family].format(seed=seed)
             ckpt = resolve_checkpoint(args.checkpoints_dir, args.family, seed,
                                       allow_legacy=args.allow_legacy_checkpoint_names)
+            check_checkpoint_content(ckpt, args.family, seed,
+                                     allow_r13=args.allow_r13_checkpoints)
             print(f"[{args.family} seed {seed}]")
             produced.append(predict_one(cfg, ckpt, args.data_dir, args.out, args.validate,
                                         firm_map=args.firm_map,
