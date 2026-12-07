@@ -5,7 +5,7 @@ published camera-ready (R14) numbers. Run 2026-11-13 against the canonical
 build (`r14_node_optionD_indfe_val8`) and the canonical forecast store, with the
 code of this repository at the commit that adds this record.
 
-Scored companion: **`proforma-20q` R14 release**, [proforma-20q#10](https://github.com/forma-lab-mccombs/proforma-20q/pull/10), branch `r14-camera-ready` at `4db0995` (not yet merged; replace with the merge commit once it lands). Pin this commit when
+Scored companion: **`proforma-20q` @ `5c53747`** (`5c537477ab3456209233ee47e06b44a8d42e2afa`, the squash merge of the R14 release, [proforma-20q#10](https://github.com/forma-lab-mccombs/proforma-20q/pull/10)). Pin this commit when
 reproducing — scores are only comparable against a fixed evaluator version.
 
 **Summary: every number checked reproduces exactly.** The Hub checkpoints are byte-identical to the fleet's output. Panel A (Forma, both FFNNs) and Panel C (Laplace and Gaussian mixture NLL, CRPS, coverage) reproduce the research pipeline as exact doubles. The two evaluators agree bit for bit on Forma's R² and MAE. Every result below is on the published common sample
@@ -29,7 +29,10 @@ than the tensor-by-tensor comparison the R13 record needed.
 
 Hub revisions at the time of this record: `forma` @ `8ee90ffb`,
 `proforma-20q-artifacts` @ `f9e93e84`, `forma-usd-forecasts` @ `fdf22404`. The
-R13 files are at the `r13` tag of each repo.
+R13 files are at the `r13` tag of each repo. Later revisions (`forma` @ `bae531c5`,
+`proforma-20q-artifacts` @ `502769f2`, `forma-usd-forecasts` @ `dfee0869`) change
+only the repo cards and `_meta/FORECAST_USD_RELEASE.md`; every data file is
+identical to the record-time revision.
 
 | File on the Hub | md5 (Hub download = fleet output) |
 |---|---|
