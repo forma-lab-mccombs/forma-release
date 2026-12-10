@@ -270,6 +270,31 @@ values. All 2,103 origins and every row are kept. Two consequences:
   differ for those origins. On the 2,016 unchanged-prompt origins every model's
   R² moves by at most 0.005.
 
+### Running the harness yourself
+
+No gateway is needed. Put your key in the environment or in a `.env` file
+(`ANTHROPIC_API_KEY=…`, or `OPENAI_API_KEY=…` with `--provider openai`) and
+pass `--env-path .env`. Claude runs then go straight to Anthropic: `--batch`
+uses the Message Batches API, otherwise requests go one at a time
+(`--concurrency N` runs them in parallel). The research team's Portkey route
+is used only when `PORTKEY_API_KEY` is set. `--model` takes any model id, and
+new Claude models get adaptive thinking.
+
+Reasoning effort is a setting: `--anthropic-effort`, default `medium`. The
+paper's Claude runs went through Portkey, which drops `output_config.effort`,
+so they actually ran at the model default (high). To match them on a direct
+connection, pass `--anthropic-effort default`. Non-`medium` settings tag the
+output file names, and `--resume` refuses to mix the Portkey and direct routes
+in one file.
+
+**Benchmarking a new model** (e.g. `claude-opus-5-5`) on ProForma-20Q is best
+done with the LLM track of the
+[proforma-20q](https://github.com/forma-lab-mccombs/proforma-20q) package. It
+draws its sample on the current R14 build and scores through `proforma20q
+evaluate`, so LLMs, Forma and the baselines share one scorer. This harness is
+the paper's frozen protocol. Use it to reproduce or extend the paper's own
+column, which needs the R13 build described above.
+
 ## What ships vs. what is regenerated
 
 - **Forma** — trained checkpoints are published on the Hugging Face Hub

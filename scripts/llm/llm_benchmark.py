@@ -51,6 +51,10 @@ Two production prompt arms ship, selected via --prompt-version:
                      (prompts/system_prompt_structured.txt)
 
 Usage:
+    # Any Claude model, directly with your own key (ANTHROPIC_API_KEY in the
+    # environment or in .env); add --batch for the Message Batches API:
+    python llm_benchmark.py --env-path .env --model claude-opus-5-5 --n-origins 5 --dry-run
+
     python llm_benchmark.py --env-path .env --n-origins 500
     python llm_benchmark.py --env-path .env --n-origins 5 --dry-run
     python llm_benchmark.py --env-path .env --resume
@@ -84,10 +88,10 @@ import httpx
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))         # llm_benchmark/ — sibling modules (llm_tuple_source, forma_llm)
+sys.path.insert(0, str(Path(__file__).resolve().parent))         # scripts/llm/ — sibling modules (llm_tuple_source, ff48)
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # repo root — lazy config/data-relative imports in batch-eval paths
-# forma_llm imported lazily inside functions that need it (load_env, call_llm)
-# to keep the module importable without the anthropic SDK (e.g. for unit tests).
+# The anthropic SDK is imported lazily (_get_anthropic_client) to keep the
+# module importable without it (e.g. for unit tests).
 from llm_tuple_source import (  # noqa: E402  (after sys.path tweak)
     TupleSource, variable_block_sample_origins, select_noise_subset,
     history_labels, build_id_map_path,
@@ -959,10 +963,95 @@ def _anthropic_thinking_params(model: str) -> dict:
     # reasoning-capture archive would be blank. "summarized" returns the readable
     # summary at no extra cost (full thinking tokens are billed either way). See
     # https://platform.claude.com/docs/en/build-with-claude/adaptive-thinking.
-    # output_config.effort is a no-op via Portkey today (not forwarded), so these
-    # run at default (high) adaptive, which stays bounded (no runaway/truncation).
-    return {"thinking": {"type": "adaptive", "display": "summarized"},
-            "output_config": {"effort": "medium"}}
+    # output_config.effort is a no-op via Portkey today (not forwarded), so the
+    # paper's runs went at default (high) adaptive, which stays bounded (no
+    # runaway/truncation). On a direct connection the effort IS honored, so it
+    # is a setting (--anthropic-effort; "default" omits it, which is what the
+    # paper's Portkey runs effectively sent).
+    params: dict = {"thinking": {"type": "adaptive", "display": "summarized"}}
+    effort = _anthropic_effort()
+    if effort != "default":
+        params["output_config"] = {"effort": effort}
+    return params
+
+
+# --anthropic-effort choices. "default" sends no output_config.effort, so the
+# model runs at its own default (high on the adaptive models) — the setting the
+# paper's Portkey-routed Claude runs effectively had. Stashed on os.environ by
+# main() so the module-level request builders read it (like OPENAI_API_MODE).
+ANTHROPIC_EFFORT_CHOICES = ("low", "medium", "high", "max", "default")
+DEFAULT_ANTHROPIC_EFFORT = "medium"
+
+
+def _anthropic_effort() -> str:
+    e = os.environ.get("ANTHROPIC_EFFORT", DEFAULT_ANTHROPIC_EFFORT)
+    return e if e in ANTHROPIC_EFFORT_CHOICES else DEFAULT_ANTHROPIC_EFFORT
+
+
+# ── Anthropic transport: Portkey gateway or direct API ───────────────────────
+#
+# PORTKEY_API_KEY present -> Portkey (the research team's setup; unchanged).
+# Otherwise -> Anthropic directly with ANTHROPIC_API_KEY: the SDK for sync
+# calls and the native Message Batches API (/v1/messages/batches) for --batch.
+# ANTHROPIC_BASE_URL, when set, overrides the direct endpoint (any gateway that
+# speaks the Anthropic API).
+
+ANTHROPIC_API_BASE = "https://api.anthropic.com"
+ANTHROPIC_VERSION = "2023-06-01"
+
+
+def _anthropic_via_portkey() -> bool:
+    return bool(os.environ.get("PORTKEY_API_KEY"))
+
+
+def _anthropic_direct_key() -> str:
+    key = os.environ.get("ANTHROPIC_API_KEY", "")
+    if not key:
+        raise RuntimeError(
+            "ANTHROPIC_API_KEY not set; required for --provider anthropic "
+            "without Portkey (or set PORTKEY_API_KEY to route through Portkey).")
+    return key
+
+
+def _anthropic_direct_base() -> str:
+    return (os.environ.get("ANTHROPIC_BASE_URL") or ANTHROPIC_API_BASE).rstrip("/")
+
+
+def _anthropic_direct_headers() -> dict:
+    return {
+        "x-api-key":         _anthropic_direct_key(),
+        "anthropic-version": ANTHROPIC_VERSION,
+        "Content-Type":      "application/json",
+    }
+
+
+def load_env_file(path: Path) -> list[str]:
+    """Load KEY=VALUE lines from a .env file into os.environ; return the keys set.
+
+    No dependency. Blank lines and '#' comments are skipped, an optional
+    leading 'export ' is allowed, and one pair of matching surrounding quotes
+    is stripped from the value. Values from the file OVERRIDE the existing
+    environment: passing --env-path is an explicit choice, and a shell often
+    carries stale ANTHROPIC_* variables. Values are never printed."""
+    if not path.exists():
+        sys.exit(f"ERROR: --env-path file not found: {path}")
+    keys: list[str] = []
+    for raw in path.read_text(encoding="utf-8-sig").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[len("export "):].lstrip()
+        if "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        k, v = k.strip(), v.strip()
+        if len(v) >= 2 and v[0] == v[-1] and v[0] in ("'", '"'):
+            v = v[1:-1]
+        if k:
+            os.environ[k] = v
+            keys.append(k)
+    return keys
 
 
 _ANTHROPIC_CLIENT = None
@@ -972,7 +1061,8 @@ def _get_anthropic_client():
     """Lazy singleton of anthropic.Anthropic. Honors auto-derived ANTHROPIC_*
     env vars (set in main() when PORTKEY_API_KEY is present), so a Portkey
     user just sets PORTKEY_API_KEY + PORTKEY_MODEL and the SDK transparently
-    routes through Portkey's gateway."""
+    routes through Portkey's gateway. Without Portkey it authenticates with
+    ANTHROPIC_API_KEY against api.anthropic.com (or ANTHROPIC_BASE_URL)."""
     global _ANTHROPIC_CLIENT, _ANTHROPIC_CLIENT_LOCK
     if _ANTHROPIC_CLIENT is not None:
         return _ANTHROPIC_CLIENT
@@ -989,8 +1079,13 @@ def _get_anthropic_client():
             if ":" in line:
                 k, v = line.split(":", 1)
                 extra_headers[k.strip()] = v.strip()
+        if _anthropic_via_portkey():
+            # Auth rides in x-portkey-api-key; the SDK just needs a placeholder.
+            auth = {"api_key": os.environ.get("ANTHROPIC_AUTH_TOKEN", "dummy")}
+        else:
+            auth = {"api_key": _anthropic_direct_key()}
         _ANTHROPIC_CLIENT = anthropic.Anthropic(
-            api_key=os.environ.get("ANTHROPIC_AUTH_TOKEN", "dummy"),
+            **auth,
             base_url=os.environ.get("ANTHROPIC_BASE_URL"),
             default_headers=extra_headers if extra_headers else None,
             # 180s per-request timeout (the SDK's default is 10 min, which is
@@ -1000,6 +1095,12 @@ def _get_anthropic_client():
             timeout=180.0,
             max_retries=3,
         )
+        if not _anthropic_via_portkey():
+            # The SDK reads ANTHROPIC_AUTH_TOKEN from the environment when
+            # auth_token is None, and a Claude Code / CI shell often has a stale
+            # one; it would go out as a second, conflicting Bearer credential.
+            # Clear it so only x-api-key is sent.
+            _ANTHROPIC_CLIENT.auth_token = None
     return _ANTHROPIC_CLIENT
 
 
@@ -1120,7 +1221,11 @@ class RawResponseLog:
         self._fh.close()
 
 
-# ── Portkey Batch API helpers ─────────────────────────────────────────────────
+# ── Anthropic Batch API helpers (Portkey or direct) ──────────────────────────
+#
+# Without PORTKEY_API_KEY these use Anthropic's native Message Batches API
+# (POST/GET /v1/messages/batches[/{id}[/results]], x-api-key auth) — see
+# _anthropic_batch_endpoint. The Portkey notes below apply to the gateway path.
 #
 # Portkey exposes Anthropic batch processing via its own /v1/batches endpoint
 # (NOT the Anthropic-native /v1/messages/batches, which the Anthropic SDK's
@@ -1218,6 +1323,43 @@ def _portkey_batch_headers() -> dict:
     }
 
 
+def _anthropic_batch_endpoint() -> tuple[str, dict, str]:
+    """(batches base URL, headers, results path suffix) for the active
+    Anthropic batch transport: Portkey's /v1/batches (results at /output) when
+    PORTKEY_API_KEY is set, else Anthropic's native /v1/messages/batches
+    (results at /results). Both take and return Anthropic-native request and
+    result lines, so only the URL, auth and poll shape differ."""
+    if _anthropic_via_portkey():
+        return PORTKEY_BATCHES_BASE, _portkey_batch_headers(), "output"
+    return (f"{_anthropic_direct_base()}/v1/messages/batches",
+            _anthropic_direct_headers(), "results")
+
+
+def _batch_progress(j: dict) -> tuple[str | None, str, bool]:
+    """(status, counts summary, terminal?) from one batch-retrieve response.
+
+    Anthropic native: processing_status in_progress | canceling | ended, with
+    request_counts {processing, succeeded, errored, canceled, expired}; the
+    batch is done exactly when processing_status == "ended".
+    Portkey (OpenAI-batch-shaped): status varies and is sometimes None
+    mid-flight while counts tick, so terminal is also inferred from
+    completed + failed >= total."""
+    rc = j.get("request_counts") or {}
+    if "processing_status" in j:
+        status = j.get("processing_status")
+        counts = " ".join(f"{k}={rc.get(k, 0)}" for k in
+                          ("processing", "succeeded", "errored", "canceled", "expired"))
+        return status, counts, status == "ended"
+    status = j.get("status")
+    total     = rc.get("total", 0)
+    completed = rc.get("completed", 0)
+    failed    = rc.get("failed", 0)
+    counts = f"total={total} completed={completed} failed={failed}"
+    terminal = (status in ("completed", "ended", "failed", "expired", "cancelled")
+                or (total > 0 and completed + failed >= total))
+    return status, counts, terminal
+
+
 def build_batch_request(custom_id: str, system_prompt: str, user_msg: str,
                         model: str,
                         max_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS) -> dict:
@@ -1239,15 +1381,16 @@ def build_batch_request(custom_id: str, system_prompt: str, user_msg: str,
 def submit_batch(batch_requests: list, sidecar_path: Path,
                  meta_path: Path, meta_by_custom_id: dict,
                  model: str) -> str:
-    """Phase B: POST /v1/batches with the given requests. Persists
+    """Phase B: POST the batch (Portkey /v1/batches or /v1/messages/batches). Persists
     meta_by_custom_id (pickle) and a JSON sidecar with the batch_id +
     submission metadata so a future --resume can pick up from Phase C."""
     n = len(batch_requests)
     if n == 0:
         raise ValueError("submit_batch called with zero requests")
-    print(f"  Submitting batch of {n:,} requests to POST {PORTKEY_BATCHES_BASE} ...")
-    r = httpx.post(PORTKEY_BATCHES_BASE,
-                   headers=_portkey_batch_headers(),
+    base, headers, _ = _anthropic_batch_endpoint()
+    print(f"  Submitting batch of {n:,} requests to POST {base} ...")
+    r = httpx.post(base,
+                   headers=headers,
                    json={"requests": batch_requests},
                    timeout=BATCH_HTTP_TIMEOUT_S)
     if r.status_code != 200:
@@ -1264,6 +1407,7 @@ def submit_batch(batch_requests: list, sidecar_path: Path,
         json.dump({
             "batch_id":     batch_id,
             "provider":     "anthropic",
+            "transport":    "portkey" if _anthropic_via_portkey() else "direct",
             "submitted_at": pd.Timestamp.utcnow().isoformat(),
             "n_requests":   n,
             "model":        model,
@@ -1277,7 +1421,8 @@ def submit_batch(batch_requests: list, sidecar_path: Path,
 
 
 def poll_batch(batch_id: str, poll_secs: int) -> dict:
-    """Phase C: GET /v1/batches/{id} until terminal. Portkey returns
+    """Phase C: GET the batch until terminal (see _batch_progress for the
+    Anthropic-native shape). Portkey returns
         { "status": "in_progress" | "completed" | "failed" | ..., (varies)
           "request_counts": {"total": N, "completed": K, "failed": E} }
     where status is OpenAI-batch-shaped. We detect terminal via the simpler
@@ -1290,20 +1435,13 @@ def poll_batch(batch_id: str, poll_secs: int) -> dict:
     processing for half an hour."""
     print(f"  Polling batch {batch_id} every {poll_secs}s ...")
     last_counts_str = None
-    headers = {k: v for k, v in _portkey_batch_headers().items()
-               if k != "Content-Type"}
-    url = f"{PORTKEY_BATCHES_BASE}/{batch_id}"
+    base, headers, _ = _anthropic_batch_endpoint()
+    headers = {k: v for k, v in headers.items() if k != "Content-Type"}
+    url = f"{base}/{batch_id}"
     while True:
         r = _http_get_with_retry(url, headers, poll_secs, "retrieve")
         j = r.json()
-        status = j.get("status")
-        rc = j.get("request_counts") or {}
-        total     = rc.get("total", 0)
-        completed = rc.get("completed", 0)
-        failed    = rc.get("failed", 0)
-        counts_str = f"total={total} completed={completed} failed={failed}"
-        terminal = (status in ("completed", "ended", "failed", "expired", "cancelled")
-                    or (total > 0 and completed + failed >= total))
+        status, counts_str, terminal = _batch_progress(j)
         if counts_str != last_counts_str or terminal:
             ts = time.strftime("%H:%M:%S")
             print(f"    [{ts}] status={status!r}  {counts_str}")
@@ -1360,7 +1498,8 @@ def _parse_batch_result_line(obj: dict) -> tuple[str | None, str | None, dict | 
 
 
 def iter_batch_results(batch_id: str, retry_secs: int = 30):
-    """Phase D: stream GET /v1/batches/{id}/output line-by-line via
+    """Phase D: stream the results JSONL (Portkey .../output, Anthropic
+    .../results) line-by-line via
     httpx.stream(), parse each JSONL line, yield (custom_id, text_or_None,
     usage_or_None, error_msg_or_None, thinking_or_None).
 
@@ -1371,9 +1510,9 @@ def iter_batch_results(batch_id: str, retry_secs: int = 30):
     stream from the top — `yielded` dedupes by custom_id across restarts so
     already-yielded results are never emitted twice (a restart 80% through a
     2,000-request fetch would otherwise double-write every earlier origin)."""
-    headers = {k: v for k, v in _portkey_batch_headers().items()
-               if k != "Content-Type"}
-    url = f"{PORTKEY_BATCHES_BASE}/{batch_id}/output"
+    base, headers, results_path = _anthropic_batch_endpoint()
+    headers = {k: v for k, v in headers.items() if k != "Content-Type"}
+    url = f"{base}/{batch_id}/{results_path}"
     yielded: set[str] = set()
     while True:
         try:
@@ -2458,8 +2597,9 @@ def main():
                              "clobbering. Default -1 (single, untagged run).")
     parser.add_argument("--provider", type=str, default="anthropic",
                         choices=["anthropic", "openai"],
-                        help="LLM provider. 'anthropic' (default): Anthropic "
-                             "SDK via Portkey (PORTKEY_API_KEY + PORTKEY_MODEL). "
+                        help="LLM provider. 'anthropic' (default): Claude "
+                             "models, directly with ANTHROPIC_API_KEY, or via "
+                             "Portkey when PORTKEY_API_KEY is set. "
                              "'openai': OpenAI models (--model required, e.g. "
                              "'gpt-5.5') — via Portkey's unified gateway when "
                              "PORTKEY_API_KEY is set and no direct OPENAI_API_KEY "
@@ -2545,11 +2685,23 @@ def main():
                              "NOT match canonical Forma; use it only for the "
                              "any-history ablation.")
     parser.add_argument("--model", type=str, default=None,
-                        help="Portkey model string (e.g. 'claude-opus-4-6', "
-                             "'claude-sonnet-4-7', 'claude-haiku-4-5'). Overrides "
-                             "PORTKEY_MODEL from the env file. Output paths are "
-                             "tagged with the model so ablations don't clobber "
-                             "each other.")
+                        help="Model id, e.g. 'claude-opus-5-5' or (with "
+                             "--provider openai) 'gpt-5.5'. Any id the provider "
+                             "accepts works; new Claude models get adaptive "
+                             "thinking. Overrides PORTKEY_MODEL from the env "
+                             "file. Output paths are tagged with the model so "
+                             "runs don't clobber each other.")
+    parser.add_argument("--anthropic-effort", type=str,
+                        default=DEFAULT_ANTHROPIC_EFFORT,
+                        choices=list(ANTHROPIC_EFFORT_CHOICES),
+                        help="output_config.effort for adaptive-thinking Claude "
+                             "models (default 'medium'). 'default' sends no "
+                             "effort, so the model runs at its own default "
+                             "(high): that matches the paper's Claude runs, "
+                             "whose gateway (Portkey) dropped the effort field. "
+                             "Portkey still drops it, so on that route only "
+                             "'default' describes what actually runs. "
+                             "Non-medium settings tag the output files.")
     parser.add_argument("--concurrency", type=int, default=1,
                         help="Number of concurrent LLM requests (default 1, "
                              "serial). Use 4-16 for live runs to cut wall time "
@@ -2590,8 +2742,9 @@ def main():
     # ── Batch API ──────────────────────────────────────────────────────────
     parser.add_argument("--batch", action="store_true",
                         help="Submit all LLM calls as a single batch (50%% "
-                             "input+output discount, async) — Anthropic via "
-                             "Portkey /v1/batches, or OpenAI's native Batch "
+                             "input+output discount, async) — Anthropic's "
+                             "Message Batches API (or Portkey /v1/batches when "
+                             "PORTKEY_API_KEY is set), or OpenAI's native Batch "
                              "API with --provider openai. Mutually exclusive "
                              "with --concurrency > 1 and --dry-run. With "
                              "--resume + an existing batch sidecar, skip "
@@ -2610,12 +2763,9 @@ def main():
     if args.batch and args.dry_run:
         sys.exit("ERROR: --batch makes no sense with --dry-run "
                  "(dry-run issues no API calls, so there is nothing to batch).")
-    # Validate batch credentials up front. --env-path hasn't been loaded yet,
-    # but for --batch the user MUST be using Portkey (we POST to api.portkey.ai)
-    # so PORTKEY_API_KEY needs to be reachable somehow — either already in env
-    # or in the file pointed at by --env-path. Defer the actual presence check
-    # to right after env-loading (below); fail fast there before Phase A's
-    # serial DB prep, which can take several minutes for n>=200.
+    # Credentials are validated right after env-loading (below), failing fast
+    # before Phase A's serial DB prep, which can take several minutes for
+    # n>=200.
 
     # Resolve sample-mode + seed defaults by source (tuples ⇒ var-block design,
     # permanent shared seed).
@@ -2653,8 +2803,10 @@ def main():
         sys.exit(f"ERROR: processed dir not found at {PROCESSED_DIR}. Check --data-dir.")
 
     if args.env_path:
-        import forma_llm as flm
-        flm.load_env(Path(args.env_path))
+        loaded = load_env_file(Path(args.env_path))
+        print(f"Loaded {len(loaded)} variable(s) from {args.env_path}: "
+              f"{', '.join(sorted(loaded)) or '(none)'}")
+    os.environ["ANTHROPIC_EFFORT"] = args.anthropic_effort
 
     if args.provider == "openai":
         # OpenAI path: --model is the literal OpenAI model id (bare name; the
@@ -2703,15 +2855,22 @@ def main():
     # Lets a 2-line portkey.env (PORTKEY_API_KEY + PORTKEY_MODEL) Just Work
     # without forcing every consumer to also set ANTHROPIC_BASE_URL etc.
     portkey_key = os.environ.get("PORTKEY_API_KEY")
-    if (args.batch and args.provider == "anthropic" and not portkey_key
-            and not args.build_origins_only):
+    if (args.provider == "anthropic" and not portkey_key
+            and not os.environ.get("ANTHROPIC_API_KEY")
+            and not args.dry_run and not args.build_origins_only):
         sys.exit(
-            "ERROR: --batch with --provider anthropic requires "
-            "PORTKEY_API_KEY in the environment (or in --env-path); the "
-            "Portkey /v1/batches endpoint is the Anthropic batch transport. "
-            "Failing now to avoid wasting Phase A's serial DB prep on a "
-            "doomed run."
+            "ERROR: --provider anthropic needs ANTHROPIC_API_KEY (direct to "
+            "Anthropic) or PORTKEY_API_KEY (via Portkey), in the environment "
+            "or in --env-path. Found neither. Failing now to avoid wasting "
+            "Phase A's serial DB prep on a doomed run."
         )
+    if (args.provider == "anthropic" and portkey_key
+            and args.anthropic_effort != "default" and not args.dry_run
+            and not args.build_origins_only):
+        print(f"  WARNING: --anthropic-effort {args.anthropic_effort} is sent, "
+              f"but Portkey does not forward output_config.effort; the model "
+              f"runs at its default effort. Pass --anthropic-effort default "
+              f"to record what actually runs.")
     if args.provider == "openai":
         pass  # no Anthropic env derivation needed
     elif portkey_key:
@@ -2757,7 +2916,12 @@ def main():
             masked = (key[:6] + "..." + key[-4:]) if len(key) > 12 else "***"
             print(f"  Provider: openai (direct {_openai_base()})  "
                   f"OPENAI_API_KEY={masked}")
-    if not args.dry_run and args.provider != "openai":
+    if not args.dry_run and args.provider != "openai" and not portkey_key:
+        key = os.environ.get("ANTHROPIC_API_KEY", "")
+        masked = (key[:6] + "..." + key[-4:]) if len(key) > 12 else "***"
+        print(f"  Provider: anthropic (direct {_anthropic_direct_base()})  "
+              f"ANTHROPIC_API_KEY={masked}  effort={args.anthropic_effort}")
+    elif not args.dry_run and args.provider != "openai":
         masked_headers = []
         for line in os.environ.get("ANTHROPIC_CUSTOM_HEADERS", "").splitlines():
             line = line.strip()
@@ -2797,6 +2961,8 @@ def main():
         ablation_bits.append("noindustry")
     if args.replicate_id >= 0:
         ablation_bits.append(f"r{args.replicate_id}")
+    if args.provider == "anthropic" and args.anthropic_effort != DEFAULT_ANTHROPIC_EFFORT:
+        ablation_bits.append(f"effort-{args.anthropic_effort}")
     ablation_suffix = ("_" + "_".join(ablation_bits)) if ablation_bits else ""
 
     paths = output_paths(args.present_in_q0, model_name,
@@ -3055,6 +3221,16 @@ def main():
                     f"mix primitive scopes. Rerun with the matching "
                     f"--present-in-q0 setting (canonical production runs "
                     f"require it).")
+            prev_tr = prev_meta.get("anthropic_transport")
+            cur_tr = (("portkey" if os.environ.get("PORTKEY_API_KEY") else "direct")
+                      if args.provider == "anthropic" else None)
+            if prev_tr is not None and cur_tr is not None and prev_tr != cur_tr:
+                sys.exit(
+                    f"ERROR: --resume target {PRED_CSV.name} was written via "
+                    f"{prev_tr}, but this run goes {cur_tr}. Portkey drops "
+                    f"output_config.effort and a direct call honors it, so "
+                    f"resuming would mix two reasoning settings. Resume with "
+                    f"the original route, or start a fresh output tag.")
             prev_sha = prev_meta.get("origins_sha")
             if prev_sha is not None and prev_sha != origins_sha:
                 sys.exit(
@@ -3133,7 +3309,16 @@ def main():
             json.dump({"industry": "on" if industry_on else "off",
                        "prompt_version": args.prompt_version,
                        "present_in_q0": bool(args.present_in_q0),
-                       "origins_sha": origins_sha}, f, indent=2)
+                       "origins_sha": origins_sha,
+                       "provider": args.provider,
+                       "model": model_name,
+                       "anthropic_effort": (args.anthropic_effort
+                                            if args.provider == "anthropic"
+                                            else None),
+                       "anthropic_transport": (
+                           ("portkey" if portkey_key else "direct")
+                           if args.provider == "anthropic" else None)},
+                      f, indent=2)
     except Exception as e:
         print(f"  (could not write run-meta {RUN_META_PATH.name}: {e})")
 
@@ -3228,7 +3413,7 @@ def main():
 
     t0 = time.time()
     if args.batch:
-        # ── Batch API path (Portkey /v1/batches or OpenAI native) ──────────
+        # ── Batch API path (Anthropic / Portkey batches, or OpenAI native) ──
         # Phase A: serial prepare → build meta_by_custom_id + batch_requests
         # Phase B: submit + write sidecar
         # Phase C: poll until terminal
@@ -3237,7 +3422,7 @@ def main():
             batch_model = model_name
         else:
             batch_model = _portkey_batch_model()
-            if batch_model != model_name:
+            if batch_model != model_name and portkey_key:
                 print(f"  Batch model (slug stripped): {batch_model}  "
                       f"(provider header: {_portkey_batch_provider_value()})")
 

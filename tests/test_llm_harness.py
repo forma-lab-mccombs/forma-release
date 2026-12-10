@@ -490,6 +490,7 @@ def test_iter_batch_results_dedupes_across_stream_restart(monkeypatch):
             return _FakeStreamCM(_FakeResp(lines, fail_after=2))
         return _FakeStreamCM(_FakeResp(lines))  # full replay from line 1
 
+    monkeypatch.setenv("PORTKEY_API_KEY", "pk-test")
     monkeypatch.setattr(lb, "_portkey_batch_headers",
                         lambda: {"Content-Type": "application/json"})
     monkeypatch.setattr(lb.httpx, "stream", fake_stream)
@@ -498,3 +499,180 @@ def test_iter_batch_results_dedupes_across_stream_restart(monkeypatch):
     got = [cid for cid, *_ in lb.iter_batch_results("batch_x", retry_secs=0)]
     assert got == ["a", "b", "c"], "restart must not re-yield a/b"
     assert calls["n"] == 2
+
+
+# ── Direct Anthropic transport, effort setting, .env loader ───────────────────
+
+@pytest.fixture
+def direct_anthropic(monkeypatch):
+    """No gateway: ANTHROPIC_API_KEY only, default endpoint."""
+    monkeypatch.delenv("PORTKEY_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_BASE_URL", raising=False)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+
+
+def test_batch_endpoint_direct(direct_anthropic):
+    base, headers, results = lb._anthropic_batch_endpoint()
+    assert base == "https://api.anthropic.com/v1/messages/batches"
+    assert headers["x-api-key"] == "sk-ant-test"
+    assert headers["anthropic-version"] == lb.ANTHROPIC_VERSION
+    assert not any(k.startswith("x-portkey") for k in headers)
+    assert results == "results"
+
+
+def test_batch_endpoint_honors_base_url(direct_anthropic, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://gw.example/")
+    base, _, _ = lb._anthropic_batch_endpoint()
+    assert base == "https://gw.example/v1/messages/batches"
+
+
+def test_batch_endpoint_portkey(monkeypatch):
+    monkeypatch.setenv("PORTKEY_API_KEY", "pk-test")
+    monkeypatch.setenv("PORTKEY_MODEL", "@slug/claude-opus-5-5")
+    base, headers, results = lb._anthropic_batch_endpoint()
+    assert base == lb.PORTKEY_BATCHES_BASE
+    assert headers["x-portkey-api-key"] == "pk-test"
+    assert headers["x-portkey-provider"] == "@slug"
+    assert results == "output"
+
+
+def test_direct_key_missing_raises(monkeypatch):
+    monkeypatch.delenv("PORTKEY_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    with pytest.raises(RuntimeError, match="ANTHROPIC_API_KEY"):
+        lb._anthropic_batch_endpoint()
+
+
+def test_batch_progress_anthropic_native():
+    j = {"processing_status": "in_progress",
+         "request_counts": {"processing": 3, "succeeded": 1, "errored": 0,
+                            "canceled": 0, "expired": 0}}
+    status, counts, terminal = lb._batch_progress(j)
+    assert status == "in_progress" and not terminal
+    assert "processing=3" in counts and "succeeded=1" in counts
+    j["processing_status"] = "ended"
+    assert lb._batch_progress(j)[2] is True
+
+
+def test_batch_progress_portkey_counts():
+    # Portkey's status can be None mid-flight; counts decide terminality.
+    j = {"status": None, "request_counts": {"total": 4, "completed": 3, "failed": 1}}
+    assert lb._batch_progress(j)[2] is True
+    j = {"status": None, "request_counts": {"total": 4, "completed": 2, "failed": 0}}
+    assert lb._batch_progress(j)[2] is False
+
+
+class _JsonResp:
+    def __init__(self, payload, status_code=200):
+        self._p = payload
+        self.status_code = status_code
+        self.text = json.dumps(payload)
+
+    def json(self):
+        return self._p
+
+
+def test_direct_batch_submit_poll_and_results(direct_anthropic, monkeypatch, tmp_path):
+    seen = {}
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        seen["post"] = (url, headers, json)
+        return _JsonResp({"id": "msgbatch_1", "processing_status": "in_progress"})
+
+    polls = iter([
+        {"processing_status": "in_progress", "request_counts": {"processing": 1}},
+        {"processing_status": "ended", "request_counts": {"succeeded": 1}},
+    ])
+
+    def fake_get(url, headers=None, timeout=None):
+        seen.setdefault("get", []).append(url)
+        return _JsonResp(next(polls))
+
+    line = json.dumps({"custom_id": "c1", "result": {"type": "succeeded", "message": {
+        "content": [{"type": "thinking", "thinking": "hmm"},
+                    {"type": "text", "text": "Q1: revtq=1.0"}],
+        "usage": {"input_tokens": 5, "output_tokens": 7}}}})
+
+    def fake_stream(method, url, headers=None, timeout=None):
+        seen["stream"] = (url, headers)
+        return _FakeStreamCM(_FakeResp([line]))
+
+    monkeypatch.setattr(lb.httpx, "post", fake_post)
+    monkeypatch.setattr(lb.httpx, "get", fake_get)
+    monkeypatch.setattr(lb.httpx, "stream", fake_stream)
+    monkeypatch.setattr(lb.time, "sleep", lambda s: None)
+
+    req = lb.build_batch_request("c1", "sys", "user", "claude-opus-5-5")
+    sidecar, meta = tmp_path / "b.json", tmp_path / "b.pkl"
+    bid = lb.submit_batch([req], sidecar, meta, {"c1": {}}, "claude-opus-5-5")
+    assert bid == "msgbatch_1"
+    url, headers, body = seen["post"]
+    assert url == "https://api.anthropic.com/v1/messages/batches"
+    assert headers["x-api-key"] == "sk-ant-test"
+    assert body["requests"][0]["params"]["model"] == "claude-opus-5-5"
+    assert json.loads(sidecar.read_text())["transport"] == "direct"
+
+    final = lb.poll_batch(bid, poll_secs=0)
+    assert final["processing_status"] == "ended"
+    assert seen["get"] == ["https://api.anthropic.com/v1/messages/batches/msgbatch_1"] * 2
+
+    out = list(lb.iter_batch_results(bid, retry_secs=0))
+    assert seen["stream"][0] == "https://api.anthropic.com/v1/messages/batches/msgbatch_1/results"
+    assert "Content-Type" not in seen["stream"][1]
+    cid, text, usage, err, thinking = out[0]
+    assert (cid, text, err, thinking) == ("c1", "Q1: revtq=1.0", None, "hmm")
+    assert usage["output_tokens"] == 7
+
+
+def test_effort_setting_controls_output_config(monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_EFFORT", raising=False)
+    tp = lb._anthropic_thinking_params("claude-opus-5-5")
+    assert tp["thinking"]["type"] == "adaptive"
+    assert tp["output_config"] == {"effort": "medium"}  # unchanged default
+    monkeypatch.setenv("ANTHROPIC_EFFORT", "high")
+    assert lb._anthropic_thinking_params("claude-opus-5-5")["output_config"] == {"effort": "high"}
+    monkeypatch.setenv("ANTHROPIC_EFFORT", "default")
+    assert "output_config" not in lb._anthropic_thinking_params("claude-opus-5-5")
+    # Budget-token models never carry effort.
+    monkeypatch.setenv("ANTHROPIC_EFFORT", "high")
+    assert "output_config" not in lb._anthropic_thinking_params("claude-sonnet-4-6")
+
+
+def test_load_env_file(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "stale")
+    env = tmp_path / ".env"
+    env.write_text(
+        "# comment\n"
+        "\n"
+        "ANTHROPIC_API_KEY=sk-ant-new\n"
+        "export OPENAI_API_KEY='sk-openai'\n"
+        'PORTKEY_MODEL="@slug/claude-opus-5-5"\n'
+        "NOT A PAIR\n"
+        "EMPTY=\n",
+        encoding="utf-8")
+    keys = lb.load_env_file(env)
+    assert keys == ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "PORTKEY_MODEL", "EMPTY"]
+    import os
+    assert os.environ["ANTHROPIC_API_KEY"] == "sk-ant-new"  # file overrides shell
+    assert os.environ["OPENAI_API_KEY"] == "sk-openai"
+    assert os.environ["PORTKEY_MODEL"] == "@slug/claude-opus-5-5"
+    for k in ("OPENAI_API_KEY", "PORTKEY_MODEL", "EMPTY"):
+        monkeypatch.delenv(k, raising=False)
+
+
+def test_load_env_file_missing_exits(tmp_path):
+    with pytest.raises(SystemExit):
+        lb.load_env_file(tmp_path / "nope.env")
+
+
+def test_direct_client_sends_only_api_key(direct_anthropic, monkeypatch):
+    pytest.importorskip("anthropic")
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "stale-bearer")
+    monkeypatch.setattr(lb, "_ANTHROPIC_CLIENT", None)
+    client = lb._get_anthropic_client()
+    try:
+        assert client.api_key == "sk-ant-test"
+        assert client.auth_token is None
+        assert "Authorization" not in client.auth_headers
+    finally:
+        monkeypatch.setattr(lb, "_ANTHROPIC_CLIENT", None)
