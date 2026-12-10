@@ -919,6 +919,19 @@ def _openai_api_mode() -> str:
     return m if m in ("chat", "responses") else "chat"
 
 
+# Substrings match both the bare alias (claude-sonnet-4-5) and the dated id
+# (claude-sonnet-4-5-20250929), and the Portkey-slugged forms of each.
+BUDGET_TOKENS_MODELS = (
+    "sonnet-4-6",                                       # adaptive runs away -> bound it
+    "haiku-4-5", "sonnet-4-5", "opus-4-5", "opus-4-1",  # adaptive-incapable frontier
+)
+
+
+def _uses_budget_tokens(model: str) -> bool:
+    m = (model or "").lower()
+    return any(t in m for t in BUDGET_TOKENS_MODELS)
+
+
 def _anthropic_thinking_params(model: str) -> dict:
     """Request-body fragment for medium Anthropic thinking, model-aware.
 
@@ -943,14 +956,7 @@ def _anthropic_thinking_params(model: str) -> dict:
     ever run it will 400 LOUDLY on the adaptive default ("use enabled/budget_tokens")
     rather than corrupt a run silently — add its id substring here if needed.
     """
-    m = (model or "").lower()
-    # Substrings below match both the bare alias (claude-sonnet-4-5) and the dated
-    # id (claude-sonnet-4-5-20250929), and the Portkey-slugged forms of each.
-    BUDGET_TOKENS_MODELS = (
-        "sonnet-4-6",                                       # adaptive runs away -> bound it
-        "haiku-4-5", "sonnet-4-5", "opus-4-5", "opus-4-1",  # adaptive-incapable frontier
-    )
-    if any(t in m for t in BUDGET_TOKENS_MODELS):
+    if _uses_budget_tokens(model):
         # display defaults to "summarized" on these (Sonnet 4.6 / pre-4.6), but
         # set it explicitly so the reasoning summary is always archived.
         return {"thinking": {"type": "enabled",
@@ -975,17 +981,32 @@ def _anthropic_thinking_params(model: str) -> dict:
     return params
 
 
-# --anthropic-effort choices. "default" sends no output_config.effort, so the
-# model runs at its own default (high on the adaptive models) — the setting the
-# paper's Portkey-routed Claude runs effectively had. Stashed on os.environ by
-# main() so the module-level request builders read it (like OPENAI_API_MODE).
-ANTHROPIC_EFFORT_CHOICES = ("low", "medium", "high", "max", "default")
-DEFAULT_ANTHROPIC_EFFORT = "medium"
+# --anthropic-effort choices. "default" (the default) sends no
+# output_config.effort, so the model runs at its own default (high on the
+# adaptive models). That is what the paper's Claude runs actually ran at: they
+# went through Portkey, which drops output_config.effort (the harness used to
+# send "medium", which never arrived). Stashed on os.environ by main() so the
+# module-level request builders read it (like OPENAI_API_MODE).
+ANTHROPIC_EFFORT_CHOICES = ("default", "low", "medium", "high", "max")
+DEFAULT_ANTHROPIC_EFFORT = "default"
 
 
 def _anthropic_effort() -> str:
     e = os.environ.get("ANTHROPIC_EFFORT", DEFAULT_ANTHROPIC_EFFORT)
     return e if e in ANTHROPIC_EFFORT_CHOICES else DEFAULT_ANTHROPIC_EFFORT
+
+
+def effective_anthropic_effort(model: str, requested: str,
+                               via_portkey: bool) -> str:
+    """The reasoning setting a Claude request actually runs at: "budget" for
+    budget_tokens models (effort does not apply), "default" via Portkey (which
+    drops output_config.effort), else the requested effort. Output tags and the
+    --resume guard key off this, so files hold rows of one real setting."""
+    if _uses_budget_tokens(model):
+        return "budget"
+    if via_portkey:
+        return "default"
+    return requested
 
 
 # ── Anthropic transport: Portkey gateway or direct API ───────────────────────
@@ -1029,8 +1050,9 @@ def load_env_file(path: Path) -> list[str]:
     """Load KEY=VALUE lines from a .env file into os.environ; return the keys set.
 
     No dependency. Blank lines and '#' comments are skipped, an optional
-    leading 'export ' is allowed, and one pair of matching surrounding quotes
-    is stripped from the value. Values from the file OVERRIDE the existing
+    leading 'export ' is allowed, a quoted value is unquoted (anything after
+    the closing quote is dropped), and an unquoted value loses a trailing
+    ' # comment'. Values from the file OVERRIDE the existing
     environment: passing --env-path is an explicit choice, and a shell often
     carries stale ANTHROPIC_* variables. Values are never printed."""
     if not path.exists():
@@ -1046,8 +1068,10 @@ def load_env_file(path: Path) -> list[str]:
             continue
         k, v = line.split("=", 1)
         k, v = k.strip(), v.strip()
-        if len(v) >= 2 and v[0] == v[-1] and v[0] in ("'", '"'):
-            v = v[1:-1]
+        if v[:1] in ("'", '"') and v[0] in v[1:]:
+            v = v[1:v.index(v[0], 1)]       # quoted: drop anything after it
+        else:
+            v = re.split(r"\s+#", v, maxsplit=1)[0].rstrip()  # inline comment
         if k:
             os.environ[k] = v
             keys.append(k)
@@ -1335,7 +1359,7 @@ def _anthropic_batch_endpoint() -> tuple[str, dict, str]:
             _anthropic_direct_headers(), "results")
 
 
-def _batch_progress(j: dict) -> tuple[str | None, str, bool]:
+def _batch_progress(j: dict, native: bool) -> tuple[str | None, str, bool]:
     """(status, counts summary, terminal?) from one batch-retrieve response.
 
     Anthropic native: processing_status in_progress | canceling | ended, with
@@ -1345,7 +1369,7 @@ def _batch_progress(j: dict) -> tuple[str | None, str, bool]:
     mid-flight while counts tick, so terminal is also inferred from
     completed + failed >= total."""
     rc = j.get("request_counts") or {}
-    if "processing_status" in j:
+    if native:
         status = j.get("processing_status")
         counts = " ".join(f"{k}={rc.get(k, 0)}" for k in
                           ("processing", "succeeded", "errored", "canceled", "expired"))
@@ -1441,7 +1465,8 @@ def poll_batch(batch_id: str, poll_secs: int) -> dict:
     while True:
         r = _http_get_with_retry(url, headers, poll_secs, "retrieve")
         j = r.json()
-        status, counts_str, terminal = _batch_progress(j)
+        status, counts_str, terminal = _batch_progress(
+            j, native=not _anthropic_via_portkey())
         if counts_str != last_counts_str or terminal:
             ts = time.strftime("%H:%M:%S")
             print(f"    [{ts}] status={status!r}  {counts_str}")
@@ -1516,8 +1541,10 @@ def iter_batch_results(batch_id: str, retry_secs: int = 30):
     yielded: set[str] = set()
     while True:
         try:
+            # follow_redirects: the results endpoint may redirect to storage.
             with httpx.stream("GET", url, headers=headers,
-                              timeout=BATCH_HTTP_TIMEOUT_S) as r:
+                              timeout=BATCH_HTTP_TIMEOUT_S,
+                              follow_redirects=True) as r:
                 if r.status_code in _BATCH_RETRY_STATUSES:
                     r.read()  # surface body for the log
                     print(f"    [output HTTP {r.status_code}; sleeping {retry_secs}s]")
@@ -2695,13 +2722,13 @@ def main():
                         default=DEFAULT_ANTHROPIC_EFFORT,
                         choices=list(ANTHROPIC_EFFORT_CHOICES),
                         help="output_config.effort for adaptive-thinking Claude "
-                             "models (default 'medium'). 'default' sends no "
-                             "effort, so the model runs at its own default "
-                             "(high): that matches the paper's Claude runs, "
-                             "whose gateway (Portkey) dropped the effort field. "
-                             "Portkey still drops it, so on that route only "
-                             "'default' describes what actually runs. "
-                             "Non-medium settings tag the output files.")
+                             "models. 'default' (the default) sends none, so "
+                             "the model runs at its own default (high): that "
+                             "matches the paper's Claude runs, whose gateway "
+                             "(Portkey) dropped the effort field. Portkey still "
+                             "drops it, so via Portkey every setting runs as "
+                             "'default'. A setting that really applies other "
+                             "than 'default' tags the output files.")
     parser.add_argument("--concurrency", type=int, default=1,
                         help="Number of concurrent LLM requests (default 1, "
                              "serial). Use 4-16 for live runs to cut wall time "
@@ -2847,8 +2874,17 @@ def main():
             os.environ["PORTKEY_MODEL"] = f"{slug}/{args.model}"
         else:
             os.environ["PORTKEY_MODEL"] = args.model
+    if (args.provider == "anthropic" and not os.environ.get("PORTKEY_API_KEY")
+            and not os.environ.get("PORTKEY_MODEL")
+            and not args.dry_run and not args.build_origins_only):
+        sys.exit("ERROR: pass --model (e.g. --model claude-opus-5-5) to say "
+                 "which Claude model to benchmark.")
     if args.provider != "openai":
         model_name = os.environ.get("PORTKEY_MODEL", "claude-opus-4-6")
+    eff_effort = (effective_anthropic_effort(
+                      _portkey_batch_model() if args.provider == "anthropic" else "",
+                      args.anthropic_effort, bool(os.environ.get("PORTKEY_API_KEY")))
+                  if args.provider == "anthropic" else None)
 
     # Auto-derive the Anthropic SDK env vars from PORTKEY_API_KEY when the
     # user's env file only has the Portkey-style vars set (the minimal case).
@@ -2869,8 +2905,7 @@ def main():
             and not args.build_origins_only):
         print(f"  WARNING: --anthropic-effort {args.anthropic_effort} is sent, "
               f"but Portkey does not forward output_config.effort; the model "
-              f"runs at its default effort. Pass --anthropic-effort default "
-              f"to record what actually runs.")
+              f"runs at its default effort, and that is what gets recorded.")
     if args.provider == "openai":
         pass  # no Anthropic env derivation needed
     elif portkey_key:
@@ -2961,8 +2996,8 @@ def main():
         ablation_bits.append("noindustry")
     if args.replicate_id >= 0:
         ablation_bits.append(f"r{args.replicate_id}")
-    if args.provider == "anthropic" and args.anthropic_effort != DEFAULT_ANTHROPIC_EFFORT:
-        ablation_bits.append(f"effort-{args.anthropic_effort}")
+    if eff_effort not in (None, "default", "budget"):
+        ablation_bits.append(f"effort-{eff_effort}")
     ablation_suffix = ("_" + "_".join(ablation_bits)) if ablation_bits else ""
 
     paths = output_paths(args.present_in_q0, model_name,
@@ -3221,16 +3256,22 @@ def main():
                     f"mix primitive scopes. Rerun with the matching "
                     f"--present-in-q0 setting (canonical production runs "
                     f"require it).")
-            prev_tr = prev_meta.get("anthropic_transport")
-            cur_tr = (("portkey" if os.environ.get("PORTKEY_API_KEY") else "direct")
-                      if args.provider == "anthropic" else None)
-            if prev_tr is not None and cur_tr is not None and prev_tr != cur_tr:
-                sys.exit(
-                    f"ERROR: --resume target {PRED_CSV.name} was written via "
-                    f"{prev_tr}, but this run goes {cur_tr}. Portkey drops "
-                    f"output_config.effort and a direct call honors it, so "
-                    f"resuming would mix two reasoning settings. Resume with "
-                    f"the original route, or start a fresh output tag.")
+            if eff_effort is not None:
+                prev_eff = prev_meta.get("anthropic_effective_effort")
+                if prev_eff is None and prev_meta.get("provider", "anthropic") == "anthropic":
+                    # Run-meta from before this field existed: every Anthropic
+                    # run then went through Portkey, so effort never applied.
+                    prev_eff = effective_anthropic_effort(
+                        _portkey_batch_model(), "default", True)
+                if prev_eff is not None and prev_eff != eff_effort:
+                    sys.exit(
+                        f"ERROR: --resume target {PRED_CSV.name} holds rows "
+                        f"that ran at effort '{prev_eff}', but this run's "
+                        f"requests run at '{eff_effort}' (Portkey drops "
+                        f"output_config.effort; a direct call honors it). "
+                        f"Resuming would mix two reasoning settings. Match "
+                        f"the original route/--anthropic-effort, or start a "
+                        f"fresh output tag.")
             prev_sha = prev_meta.get("origins_sha")
             if prev_sha is not None and prev_sha != origins_sha:
                 sys.exit(
@@ -3315,6 +3356,7 @@ def main():
                        "anthropic_effort": (args.anthropic_effort
                                             if args.provider == "anthropic"
                                             else None),
+                       "anthropic_effective_effort": eff_effort,
                        "anthropic_transport": (
                            ("portkey" if portkey_key else "direct")
                            if args.provider == "anthropic" else None)},
@@ -3443,6 +3485,18 @@ def main():
                              f"but this run is --provider {args.provider}. "
                              f"Rerun with the matching provider (or delete "
                              f"the sidecar to resubmit).")
+                if args.provider == "anthropic":
+                    # Batch ids live on the transport that issued them; a
+                    # Portkey batch is not visible at api.anthropic.com and
+                    # vice versa. Absent (older sidecars) => Portkey.
+                    sc_tr = sidecar.get("transport", "portkey")
+                    cur_tr = "portkey" if _anthropic_via_portkey() else "direct"
+                    if sc_tr != cur_tr:
+                        sys.exit(f"ERROR: batch {sidecar.get('batch_id')} in "
+                                 f"{BATCH_SIDECAR.name} was submitted via "
+                                 f"{sc_tr}, but this run goes {cur_tr}. "
+                                 f"{'Set PORTKEY_API_KEY' if sc_tr == 'portkey' else 'Unset PORTKEY_API_KEY'} "
+                                 f"and resume, so the batch can be fetched.")
                 # The submitted batch's wire mode is authoritative for parsing
                 # (like batch_id/provider): the output body shape is fixed at
                 # submit time, not by whatever --openai-api this resume passed.

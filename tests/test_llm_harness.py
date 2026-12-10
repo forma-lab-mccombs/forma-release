@@ -483,7 +483,7 @@ def test_iter_batch_results_dedupes_across_stream_restart(monkeypatch):
     lines = [_line("a"), _line("b"), _line("c")]
     calls = {"n": 0}
 
-    def fake_stream(method, url, headers=None, timeout=None):
+    def fake_stream(method, url, headers=None, timeout=None, follow_redirects=False):
         calls["n"] += 1
         if calls["n"] == 1:
             # Yields a, b then dies mid-body.
@@ -547,19 +547,22 @@ def test_batch_progress_anthropic_native():
     j = {"processing_status": "in_progress",
          "request_counts": {"processing": 3, "succeeded": 1, "errored": 0,
                             "canceled": 0, "expired": 0}}
-    status, counts, terminal = lb._batch_progress(j)
+    status, counts, terminal = lb._batch_progress(j, native=True)
     assert status == "in_progress" and not terminal
     assert "processing=3" in counts and "succeeded=1" in counts
     j["processing_status"] = "ended"
-    assert lb._batch_progress(j)[2] is True
+    assert lb._batch_progress(j, native=True)[2] is True
 
 
 def test_batch_progress_portkey_counts():
     # Portkey's status can be None mid-flight; counts decide terminality.
     j = {"status": None, "request_counts": {"total": 4, "completed": 3, "failed": 1}}
-    assert lb._batch_progress(j)[2] is True
+    assert lb._batch_progress(j, native=False)[2] is True
     j = {"status": None, "request_counts": {"total": 4, "completed": 2, "failed": 0}}
-    assert lb._batch_progress(j)[2] is False
+    assert lb._batch_progress(j, native=False)[2] is False
+    # A passed-through native field must not change the Portkey logic.
+    j["processing_status"] = None
+    assert lb._batch_progress(j, native=False)[2] is False
 
 
 class _JsonResp:
@@ -593,8 +596,9 @@ def test_direct_batch_submit_poll_and_results(direct_anthropic, monkeypatch, tmp
                     {"type": "text", "text": "Q1: revtq=1.0"}],
         "usage": {"input_tokens": 5, "output_tokens": 7}}}})
 
-    def fake_stream(method, url, headers=None, timeout=None):
+    def fake_stream(method, url, headers=None, timeout=None, follow_redirects=False):
         seen["stream"] = (url, headers)
+        assert follow_redirects is True
         return _FakeStreamCM(_FakeResp([line]))
 
     monkeypatch.setattr(lb.httpx, "post", fake_post)
@@ -628,18 +632,28 @@ def test_effort_setting_controls_output_config(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_EFFORT", raising=False)
     tp = lb._anthropic_thinking_params("claude-opus-5-5")
     assert tp["thinking"]["type"] == "adaptive"
-    assert tp["output_config"] == {"effort": "medium"}  # unchanged default
+    assert "output_config" not in tp  # default = what the paper's runs got
     monkeypatch.setenv("ANTHROPIC_EFFORT", "high")
     assert lb._anthropic_thinking_params("claude-opus-5-5")["output_config"] == {"effort": "high"}
-    monkeypatch.setenv("ANTHROPIC_EFFORT", "default")
-    assert "output_config" not in lb._anthropic_thinking_params("claude-opus-5-5")
+    monkeypatch.setenv("ANTHROPIC_EFFORT", "medium")
+    assert lb._anthropic_thinking_params("claude-opus-5-5")["output_config"] == {"effort": "medium"}
     # Budget-token models never carry effort.
     monkeypatch.setenv("ANTHROPIC_EFFORT", "high")
     assert "output_config" not in lb._anthropic_thinking_params("claude-sonnet-4-6")
 
 
+def test_effective_effort():
+    eff = lb.effective_anthropic_effort
+    assert eff("claude-opus-5-5", "medium", via_portkey=False) == "medium"
+    assert eff("claude-opus-5-5", "medium", via_portkey=True) == "default"
+    assert eff("claude-sonnet-4-6", "high", via_portkey=False) == "budget"
+    assert eff("claude-opus-5-5", "default", via_portkey=False) == "default"
+
+
 def test_load_env_file(tmp_path, monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "stale")
+    for k in ("OPENAI_API_KEY", "PORTKEY_MODEL", "EMPTY", "INLINE", "QUOTED"):
+        monkeypatch.delenv(k, raising=False)  # registers cleanup even on failure
     env = tmp_path / ".env"
     env.write_text(
         "# comment\n"
@@ -648,16 +662,20 @@ def test_load_env_file(tmp_path, monkeypatch):
         "export OPENAI_API_KEY='sk-openai'\n"
         'PORTKEY_MODEL="@slug/claude-opus-5-5"\n'
         "NOT A PAIR\n"
-        "EMPTY=\n",
+        "EMPTY=\n"
+        "INLINE=abc # note\n"
+        'QUOTED="a#b" # note\n',
         encoding="utf-8")
     keys = lb.load_env_file(env)
-    assert keys == ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "PORTKEY_MODEL", "EMPTY"]
+    assert keys == ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "PORTKEY_MODEL",
+                    "EMPTY", "INLINE", "QUOTED"]
     import os
     assert os.environ["ANTHROPIC_API_KEY"] == "sk-ant-new"  # file overrides shell
     assert os.environ["OPENAI_API_KEY"] == "sk-openai"
     assert os.environ["PORTKEY_MODEL"] == "@slug/claude-opus-5-5"
-    for k in ("OPENAI_API_KEY", "PORTKEY_MODEL", "EMPTY"):
-        monkeypatch.delenv(k, raising=False)
+    assert os.environ["EMPTY"] == ""
+    assert os.environ["INLINE"] == "abc"
+    assert os.environ["QUOTED"] == "a#b"
 
 
 def test_load_env_file_missing_exits(tmp_path):

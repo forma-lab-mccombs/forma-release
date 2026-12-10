@@ -280,12 +280,14 @@ uses the Message Batches API, otherwise requests go one at a time
 is used only when `PORTKEY_API_KEY` is set. `--model` takes any model id, and
 new Claude models get adaptive thinking.
 
-Reasoning effort is a setting: `--anthropic-effort`, default `medium`. The
-paper's Claude runs went through Portkey, which drops `output_config.effort`,
-so they actually ran at the model default (high). To match them on a direct
-connection, pass `--anthropic-effort default`. Non-`medium` settings tag the
-output file names, and `--resume` refuses to mix the Portkey and direct routes
-in one file.
+Reasoning effort is a setting: `--anthropic-effort`, default `default`, which
+sends no effort, so the model runs at its own default (high). That matches the
+paper's Claude runs: they went through Portkey, which drops
+`output_config.effort`, so the `medium` the harness used to send never arrived.
+On a direct connection `low`/`medium`/`high`/`max` are honored and tag the
+output file names. Run-meta records the effort each file's rows actually ran
+at, and `--resume` refuses to mix two settings in one file. A direct run also
+needs `--model`.
 
 **Benchmarking a new model** (e.g. `claude-opus-5-5`) on ProForma-20Q is best
 done with the LLM track of the
