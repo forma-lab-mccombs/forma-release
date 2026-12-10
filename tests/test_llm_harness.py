@@ -691,6 +691,10 @@ def test_direct_client_sends_only_api_key(direct_anthropic, monkeypatch):
     try:
         assert client.api_key == "sk-ant-test"
         assert client.auth_token is None
-        assert "Authorization" not in client.auth_headers
+        # SDK 0.x sends the key as x-api-key; 2.x sends it as a Bearer
+        # header. Either way, exactly our key goes out, never the stale token.
+        sent = list(client.auth_headers.values())
+        assert sent and all("sk-ant-test" in v for v in sent), sent
+        assert not any("stale-bearer" in v for v in sent)
     finally:
         monkeypatch.setattr(lb, "_ANTHROPIC_CLIENT", None)
