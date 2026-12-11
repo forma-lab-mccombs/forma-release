@@ -972,23 +972,32 @@ def _anthropic_thinking_params(model: str) -> dict:
     # output_config.effort is a no-op via Portkey today (not forwarded), so the
     # paper's runs went at default (high) adaptive, which stays bounded (no
     # runaway/truncation). On a direct connection the effort IS honored, so it
-    # is a setting (--anthropic-effort; "default" omits it, which is what the
-    # paper's Portkey runs effectively sent).
+    # is a setting (--anthropic-effort; "paper", the default, sends "high", the
+    # level the paper's Portkey runs actually ran at; "default" omits it).
     params: dict = {"thinking": {"type": "adaptive", "display": "summarized"}}
-    effort = _anthropic_effort()
+    effort = _resolve_effort(_anthropic_effort())
     if effort != "default":
         params["output_config"] = {"effort": effort}
     return params
 
 
-# --anthropic-effort choices. "default" (the default) sends no
-# output_config.effort, so the model runs at its own default (high on the
-# adaptive models). That is what the paper's Claude runs actually ran at: they
-# went through Portkey, which drops output_config.effort (the harness used to
-# send "medium", which never arrived). Stashed on os.environ by main() so the
-# module-level request builders read it (like OPENAI_API_MODE).
-ANTHROPIC_EFFORT_CHOICES = ("default", "low", "medium", "high", "max")
-DEFAULT_ANTHROPIC_EFFORT = "default"
+# --anthropic-effort choices. "paper" (the default) sends output_config.effort
+# "high": the level the paper's Claude runs actually ran at. They went through
+# Portkey, which drops output_config.effort (the harness used to send "medium",
+# which never arrived), so they ran at the model default, high for those
+# models. Sending "high" explicitly pins that level for newer models whose own
+# default is lower (Opus 5.5 defaults to medium). "default" sends no effort.
+# Same default as proforma-20q's LLM track (`--effort paper`). Stashed on
+# os.environ by main() so the module-level request builders read it (like
+# OPENAI_API_MODE). OpenAI runs always send OPENAI_REASONING_EFFORT (medium),
+# as the paper's GPT runs did.
+ANTHROPIC_EFFORT_CHOICES = ("paper", "default", "low", "medium", "high", "max")
+DEFAULT_ANTHROPIC_EFFORT = "paper"
+PAPER_ANTHROPIC_EFFORT = "high"
+
+
+def _resolve_effort(effort: str) -> str:
+    return PAPER_ANTHROPIC_EFFORT if effort == "paper" else effort
 
 
 def _anthropic_effort() -> str:
@@ -1006,7 +1015,7 @@ def effective_anthropic_effort(model: str, requested: str,
         return "budget"
     if via_portkey:
         return "default"
-    return requested
+    return _resolve_effort(requested)
 
 
 # ── Anthropic transport: Portkey gateway or direct API ───────────────────────
@@ -2722,13 +2731,14 @@ def main():
                         default=DEFAULT_ANTHROPIC_EFFORT,
                         choices=list(ANTHROPIC_EFFORT_CHOICES),
                         help="output_config.effort for adaptive-thinking Claude "
-                             "models. 'default' (the default) sends none, so "
-                             "the model runs at its own default (high): that "
-                             "matches the paper's Claude runs, whose gateway "
-                             "(Portkey) dropped the effort field. Portkey still "
+                             "models. 'paper' (the default) sends 'high', the "
+                             "level the paper's Claude runs ran at (their "
+                             "gateway, Portkey, dropped the effort field, so "
+                             "they ran at the model default, high for those "
+                             "models). 'default' sends none. Portkey still "
                              "drops it, so via Portkey every setting runs as "
                              "'default'. A setting that really applies other "
-                             "than 'default' tags the output files.")
+                             "than the paper's level tags the output files.")
     parser.add_argument("--concurrency", type=int, default=1,
                         help="Number of concurrent LLM requests (default 1, "
                              "serial). Use 4-16 for live runs to cut wall time "
@@ -2901,7 +2911,8 @@ def main():
             "Phase A's serial DB prep on a doomed run."
         )
     if (args.provider == "anthropic" and portkey_key
-            and args.anthropic_effort != "default" and not args.dry_run
+            and args.anthropic_effort not in ("default", "paper")
+            and not args.dry_run
             and not args.build_origins_only):
         print(f"  WARNING: --anthropic-effort {args.anthropic_effort} is sent, "
               f"but Portkey does not forward output_config.effort; the model "
@@ -2955,7 +2966,8 @@ def main():
         key = os.environ.get("ANTHROPIC_API_KEY", "")
         masked = (key[:6] + "..." + key[-4:]) if len(key) > 12 else "***"
         print(f"  Provider: anthropic (direct {_anthropic_direct_base()})  "
-              f"ANTHROPIC_API_KEY={masked}  effort={args.anthropic_effort}")
+              f"ANTHROPIC_API_KEY={masked}  "
+              f"effort={_resolve_effort(args.anthropic_effort)}")
     elif not args.dry_run and args.provider != "openai":
         masked_headers = []
         for line in os.environ.get("ANTHROPIC_CUSTOM_HEADERS", "").splitlines():
@@ -2996,7 +3008,8 @@ def main():
         ablation_bits.append("noindustry")
     if args.replicate_id >= 0:
         ablation_bits.append(f"r{args.replicate_id}")
-    if eff_effort not in (None, "default", "budget"):
+    # The paper's level (high) is untagged, like "default" and "budget".
+    if eff_effort not in (None, "default", "budget", PAPER_ANTHROPIC_EFFORT):
         ablation_bits.append(f"effort-{eff_effort}")
     ablation_suffix = ("_" + "_".join(ablation_bits)) if ablation_bits else ""
 

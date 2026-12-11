@@ -280,12 +280,15 @@ uses the Message Batches API, otherwise requests go one at a time
 is used only when `PORTKEY_API_KEY` is set. `--model` takes any model id, and
 new Claude models get adaptive thinking.
 
-Reasoning effort is a setting: `--anthropic-effort`, default `default`, which
-sends no effort, so the model runs at its own default (high). That matches the
-paper's Claude runs: they went through Portkey, which drops
-`output_config.effort`, so the `medium` the harness used to send never arrived.
-On a direct connection `low`/`medium`/`high`/`max` are honored and tag the
-output file names. Run-meta records the effort each file's rows actually ran
+Reasoning effort is a setting: `--anthropic-effort`, default `paper`, which
+sends `high`. That is the level the paper's Claude runs ran at: they went
+through Portkey, which drops `output_config.effort`, so the `medium` the harness
+used to send never arrived and they ran at the model default, high for those
+models. Sending it explicitly keeps newer models comparable (Opus 5.5 defaults
+to medium). `default` sends no effort. OpenAI runs send `medium`, as the paper's
+GPT runs did. This matches the default of proforma-20q's LLM track
+(`--effort paper`). On a direct connection `low`/`medium`/`max` are honored and
+tag the output file names. Run-meta records the effort each file's rows actually ran
 at, and `--resume` refuses to mix two settings in one file. A direct run also
 needs `--model`.
 

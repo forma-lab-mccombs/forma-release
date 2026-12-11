@@ -632,7 +632,9 @@ def test_effort_setting_controls_output_config(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_EFFORT", raising=False)
     tp = lb._anthropic_thinking_params("claude-opus-5-5")
     assert tp["thinking"]["type"] == "adaptive"
-    assert "output_config" not in tp  # default = what the paper's runs got
+    assert tp["output_config"] == {"effort": "high"}  # paper = high
+    monkeypatch.setenv("ANTHROPIC_EFFORT", "default")
+    assert "output_config" not in lb._anthropic_thinking_params("claude-opus-5-5")
     monkeypatch.setenv("ANTHROPIC_EFFORT", "high")
     assert lb._anthropic_thinking_params("claude-opus-5-5")["output_config"] == {"effort": "high"}
     monkeypatch.setenv("ANTHROPIC_EFFORT", "medium")
@@ -648,6 +650,9 @@ def test_effective_effort():
     assert eff("claude-opus-5-5", "medium", via_portkey=True) == "default"
     assert eff("claude-sonnet-4-6", "high", via_portkey=False) == "budget"
     assert eff("claude-opus-5-5", "default", via_portkey=False) == "default"
+    assert eff("claude-opus-5-5", "paper", via_portkey=False) == "high"
+    assert eff("claude-opus-5-5", "paper", via_portkey=True) == "default"
+    assert lb.DEFAULT_ANTHROPIC_EFFORT == "paper"
 
 
 def test_load_env_file(tmp_path, monkeypatch):
