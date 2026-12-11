@@ -1,5 +1,6 @@
 # Pinned DIRECT dependencies of the forma-release core, at the versions of the
-# R13 acceptance run (the R13 docs/ACCEPTANCE.md §8). The R14 numbers in the
+# paper-submission-build acceptance run (§8 of docs/ACCEPTANCE.md at the submission
+# release, git tag `r13`). The camera-ready numbers in the
 # current docs/ACCEPTANCE.md were produced in the environment its §8 records
 # (numpy 2.3.2, pandas 2.2.3, pyarrow 24.0.0, scipy 1.15.1, torch 2.7.1+cu126,
 # Lightning 2.5.2), NOT with these pins; see README "Reproducing the recorded
@@ -15,7 +16,7 @@
 #     pip install -r requirements-lock.txt
 #     pip install -e . --no-deps
 #
-# torch is pinned to the CPU build the R13 run used; on a CUDA machine install the
+# torch is pinned to the CPU build the paper-submission run used; on a CUDA machine install the
 # matching CUDA wheel instead (the recorded numbers are scoring results, not
 # inference outputs, so the accelerator does not affect them).
 numpy==2.4.2

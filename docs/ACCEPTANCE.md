@@ -1,20 +1,20 @@
 # Canonical acceptance record
 
 Verification that the artifacts this repository points at reproduce the paper's
-published camera-ready (R14) numbers. Run 2026-11-13 against the canonical
-build (`r14_node_optionD_indfe_val8`) and the canonical forecast store, with the
+published camera-ready numbers. Run 2026-11-13 against the canonical
+camera-ready build (dataset tag `r14_node_optionD_indfe_val8`) and the canonical forecast store, with the
 code of this repository at the commit that adds this record.
 
-Scored companion: **`proforma-20q` @ `5c53747`** (`5c537477ab3456209233ee47e06b44a8d42e2afa`, the squash merge of the R14 release, [proforma-20q#10](https://github.com/forma-lab-mccombs/proforma-20q/pull/10)). Pin this commit when
+Scored companion: **`proforma-20q` @ `5c53747`** (`5c537477ab3456209233ee47e06b44a8d42e2afa`, the squash merge of the camera-ready release, [proforma-20q#10](https://github.com/forma-lab-mccombs/proforma-20q/pull/10)). Pin this commit when
 reproducing — scores are only comparable against a fixed evaluator version.
 
 **Summary: every number checked reproduces exactly.** The Hub checkpoints are byte-identical to the fleet's output. Panel A (Forma, both FFNNs) and Panel C (Laplace and Gaussian mixture NLL, CRPS, coverage) reproduce the research pipeline as exact doubles. The two evaluators agree bit for bit on Forma's R² and MAE. Every result below is on the published common sample
 of **379,859,933** cells.
 
-> **Superseded record.** The pre-camera-ready (R13) acceptance record — build
+> **Superseded record.** The paper-submission acceptance record — build
 > `r13_node_optionD_indfe_val8`, 327,244,429 cells, Forma R² 0.289 — is at the
 > `r13` tag of this repository. Its numbers are not comparable with the ones
-> below: the R14 build re-fit the asinh scale k and grew the sample, so the
+> below: the camera-ready build re-fit the asinh scale k and grew the sample, so the
 > two rounds score in different normalized spaces.
 
 ---
@@ -25,11 +25,11 @@ The ten checkpoints on the Hugging Face Hub
 ([`forma-lab-mccombs/forma`](https://huggingface.co/forma-lab-mccombs/forma),
 `checkpoints/`) are the training fleet's own output files, uploaded
 unmodified. Nothing was re-serialized, so integrity is a byte comparison rather
-than the tensor-by-tensor comparison the R13 record needed.
+than the tensor-by-tensor comparison the submission record needed.
 
 Hub revisions at the time of this record: `forma` @ `8ee90ffb`,
 `proforma-20q-artifacts` @ `f9e93e84`, `forma-usd-forecasts` @ `fdf22404`. The
-R13 files are at the `r13` tag of each repo. Later revisions (`forma` @ `bae531c5`,
+submission files are at the `r13` tag of each repo. Later revisions (`forma` @ `bae531c5`,
 `proforma-20q-artifacts` @ `502769f2`, `forma-usd-forecasts` @ `dfee0869`) change
 only the repo cards and `_meta/FORECAST_USD_RELEASE.md`; every data file is
 identical to the record-time revision.
@@ -157,8 +157,8 @@ The two are the same IEEE doubles; they differ only in how many digits each
 evaluator prints. The `naive` and `fade` reference
 rows from `proforma20q evaluate --against baselines` agree with the research
 pipeline's values to the last bit, except fade, which differs by one ulp. The
-R14 ElasticNet forecast, scored with `proforma20q evaluate` on the same mask
-(in the companion's R14 PR), gives
+camera-ready ElasticNet forecast, scored with `proforma20q evaluate` on the same mask
+(in the companion's camera-ready PR), gives
 R² 0.28248669203808174 / MAE 0.4488147199216988 (n 379,859,933), equal to the
 research pipeline's `sklearn_elasticnet` row (paper: 0.282). The column
 statistics of the released mixture match `checksums/canonical_column_stats.json`
@@ -176,16 +176,17 @@ on all 2,497 checked columns (0 drift).
   (cuML 25.12 dropped `random_state` through the wrapper), so `regen_rf.py`
   reproduces the protocol, not the published forests bit for bit.
 - **Regeneration of forecasts from the shipped checkpoints.** Not re-run here:
-  inference needs the GPU environment the fleet ran on (R13 measured ~91 h per
+  inference needs the GPU environment the fleet ran on (the paper-submission round measured ~91 h per
   seed on a CPU-only machine). Checkpoint integrity is established by the byte
   comparison in §1 instead.
-- **ElasticNet re-fitting.** The R14 ElasticNet forecast is re-scored (§6), but
+- **ElasticNet re-fitting.** The camera-ready ElasticNet forecast is re-scored (§6), but
   the model was not re-fit: `proforma20q baselines --which elasticnet` exhausts
   memory at full scale with `n_jobs=-1`.
 - **Chronos-2 and the LLM column.** Not re-scored. The camera-ready LLM column
-  is the archived R13-prompt responses re-normalized onto the R14 build
+  is the archived responses to the paper-submission-build prompts, re-normalized onto
+  the camera-ready build
   (`scripts/llm/llm_renormalize.py`); the responses themselves are not
-  distributed. The 2,103-origin pin is drawn on the R13 build (fingerprint
+  distributed. The paper's LLM sample (2,103 origins) is drawn on the paper-submission build (fingerprint
   `5715abbe3f9f5c3f`).
 
 ## 8. Environment

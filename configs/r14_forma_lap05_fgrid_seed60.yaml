@@ -1,7 +1,7 @@
 # FORMA LAPLACE beta-NLL(0.5), leak-closed future grid - seed 60.
 # L1/median-track arm (T1 Panel B reference, Panel C). Identical to the
 # canonical r14_forma_fgrid_seed60.yaml EXCEPT loss_type gaussian->laplace
-# (beta_nll stays 0.5) and forecast_name. beta=0.5 was selected in R13 stage 1
+# (beta_nll stays 0.5) and forecast_name. beta=0.5 was selected in paper-submission-round stage 1
 # (2026-07-06); the camera-ready round retrains all five seeds, no new stage-1 search.
 #
 #   python -m forma.train --config configs/r14_forma_lap05_fgrid_seed60.yaml --model-only forma --forecast-splits test
@@ -37,7 +37,7 @@ data:
   num_workers: 8
   predict_batch_size: 32
   use_future_grid: true                 # leak-closed future grid ON (canonical fgrid Forma).
-  future_grid_sample_overhang: false    # cut the ex-ante data-end overhang, keep within-period survivorship coverage (r7e2, #85).
+  future_grid_sample_overhang: false    # cut the ex-ante data-end overhang, keep within-period survivorship coverage (#85).
   time_splits:
     train_end_year: 2001   # train 1971-2001; also the reg-stats estimation cutoff.
     val_end_year: 2009     # val 2002-2009 (8 years); test 2010+.
@@ -52,7 +52,7 @@ data:
         end: 6999
 
   feature_engineering:
-    k_target_total_kurtosis: 3.0   # CORRECTED target (#285): TOTAL/Pearson kurtosis 3. R13 pinned the legacy 6.0.
+    k_target_total_kurtosis: 3.0   # CORRECTED target (#285): TOTAL/Pearson kurtosis 3. The paper-submission build pinned the legacy 6.0.
     tuple_max_abs_zscore: 6.0   # Forma runtime clamp (PR #138). Ignored by the tabular pipeline + make_dataset.
     reg_mu_scale_lag: 0
     reg_mu_feature_lags: [0]
@@ -106,7 +106,7 @@ stop_on_error: true
 models:
   forma:
     type: "forma"
-    forecast_name: "forma_lap05_fgrid"   # same {model} id as the R13 (submission) run, so the family key is unchanged.
+    forecast_name: "forma_lap05_fgrid"   # same {model} id as the paper-submission run, so the family key is unchanged.
     parameters:
       n_layers: 4
       d_model: 128

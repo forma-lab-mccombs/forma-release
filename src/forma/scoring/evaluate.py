@@ -65,7 +65,7 @@ forecast-read accumulator):
 
   Finalize: R^2 = 1 - ss_res / (sum_y^2 - (sum_y)^2/n + 1e-12),
             MAE = sae / n_complete, avg_obs = n_obs / |union(quarters)|.
-  Matches r6 @ 9242e46 formulas (incl. +1e-12 numerical guard). A post-loop
+  Matches an earlier internal scorer's formulas (incl. +1e-12 numerical guard). A post-loop
   self-check asserts every model's per-(target, horizon) n_metric equals the
   group's n_complete (the coverage-identity invariant) and warns loudly on
   any violation.
@@ -127,7 +127,7 @@ AGG_LEVELS = {
 # the single ground truth and computes the NLL itself (never trusts a generator
 # to report its own likelihood). The predictive *density* (Gaussian vs Student-t
 # and its df) is a property of the model, not the data, so it travels in an
-# OPTIONAL `{stem}.nll.json` sidecar; absent → Gaussian (the r10 default).
+# OPTIONAL `{stem}.nll.json` sidecar; absent → Gaussian (the default).
 
 
 def _read_nll_meta(file_path) -> tuple[str, float | None]:
@@ -138,7 +138,7 @@ def _read_nll_meta(file_path) -> tuple[str, float | None]:
     property of the MODEL (which loss it was
     fit under), not of the ground truth, so it has to travel with the forecast — but
     we keep it out of the parquet rows. Absent/unparseable → ('gaussian', None), the
-    r10 likelihood-track default.
+    likelihood-track default.
     """
     side = Path(file_path).parent / f"{Path(file_path).stem}.nll.json"
     if side.exists():
@@ -221,7 +221,7 @@ def _crps_per_entry(res: np.ndarray, sigma: np.ndarray,
         return b * (z + np.exp(-z) - 0.75)
     if family == 'student_t':
         # A closed-form Student-t CRPS exists (Jordan et al. 2019) but is not wired
-        # here; the r11 likelihood arms are gaussian/laplace. NaN -> dropped.
+        # here; the paper's likelihood arms are gaussian/laplace. NaN -> dropped.
         return np.full(np.shape(res), np.nan, dtype=np.float64)
     raise ValueError(
         f"Unknown CRPS family '{family}'. Expected 'gaussian', 'laplace', or 'student_t'.")
@@ -238,7 +238,7 @@ def _mixture_nll_per_cell(nll_stack: np.ndarray) -> np.ndarray:
 
     This is the TRUE mixture (a proper predictive density over the seeds), NOT the
     mean of the per-seed NLLs (a Jensen upper bound) and NOT a moment-matched
-    single Gaussian — the r11 plan wants the honest mixture (~0.06 nats below
+    single Gaussian — the paper uses the honest mixture (~0.06 nats below
     moment-matching). Computed log-sum-exp-stable.
     """
     neg = -nll_stack
@@ -560,7 +560,7 @@ def evaluate_models(forecast_files: list[tuple[Path, str, str, str, int | None]]
         # ---- per-model stats ----
         for did in ok_display_ids:
             r = res_blocks[did]
-            # avg_obs counts non-null predictions over full coverage (r6 semantic);
+            # avg_obs counts non-null predictions over full coverage (the earlier scorer's semantics);
             # NaN residual = pred NaN, actual NaN, or key outside the forecast.
             n_obs = int(np.count_nonzero(~np.isnan(r)))
             if n_obs > 0:
@@ -607,7 +607,7 @@ def evaluate_models(forecast_files: list[tuple[Path, str, str, str, int | None]]
                     # student_t/laplace `sigma` is a scale, not the std (e.g.
                     # E[z^2] = nu/(nu-2) for student_t), so emitting z^2 there would
                     # read as miscalibrated. Leave it blank (NaN) for non-Gaussian
-                    # families. (The canonical r11 likelihood track is Gaussian.)
+                    # families.
                     if fam == 'gaussian':
                         z2_row = (res_v / sig_v) ** 2
                         good_z = np.isfinite(z2_row)
@@ -732,7 +732,7 @@ def evaluate_models(forecast_files: list[tuple[Path, str, str, str, int | None]]
                 avg_obs = n_obs / n_quarters if n_quarters > 0 else np.nan
                 if n > 0 and m is not None:
                     mae = m['sae'] / n
-                    # +1e-12 / >1e-15 guards match r6 (stable on near-constant targets).
+                    # +1e-12 / >1e-15 guards match the earlier scorer (stable on near-constant targets).
                     r2 = (1.0 - m['ss_res'] / (ss_total + 1e-12)) if ss_total > 1e-15 else np.nan
                 else:
                     mae = np.nan

@@ -216,7 +216,7 @@ def test_runtime_guard_passes_when_dataset_matches_the_config():
 
 
 def test_runtime_guard_fires_when_a_config_outruns_a_reused_dataset(capsys):
-    """Bump max_lookback, reuse the r13 tag, never rebuild -- the real #161 failure.
+    """Bump max_lookback, reuse the paper-submission build's tag, never rebuild -- the real #161 failure.
 
     The dataset builder does not run in this path, so a build-time check cannot see it.
     """

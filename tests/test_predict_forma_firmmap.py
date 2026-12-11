@@ -41,7 +41,7 @@ _SPEC = importlib.util.spec_from_file_location(
 pf = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(pf)
 
-# dataset_suffix(feature_set, dataset_tag) of the R14 configs.
+# dataset_suffix(feature_set, dataset_tag) of the camera-ready configs.
 SUFFIX = "pf_full__r14_node_optionD_indfe_val8"
 
 

@@ -2,7 +2,7 @@
 # the only substantive difference is the LightGBM objective). Reuses the
 # pf_full_glm build made by r14_glm.yaml - do NOT rebuild.
 #
-# Same data block as the R13 glm.yaml (v2, r13 reg chains) except the camera-ready fixes:
+# Same data block as the paper-submission release's glm.yaml (v2, paper-submission-build reg chains) except the camera-ready fixes:
 # dataset_tag, raw_path, processed_dir, k_target_total_kurtosis. One tag serves
 # both feature sets (file suffixes carry the feature set). model_name is kept
 # from v2 so the GBM-column keys (chained_gbm_mse_v2__pf_full_glm) stay stable.
@@ -107,7 +107,7 @@ models:
       early_stopping_patience: 10
       n_estimators: 500
       max_workers: 6   # each worker holds a copy of train+val: ~12.5 GB/worker on the
-                       # R13 build, x~1.17 on the camera-ready build -> ~88 GB. Run on a
+                       # paper-submission build, x~1.17 on the camera-ready build -> ~88 GB. Run on a
                        # 128 GB host; a 64 GB box OOMs.
       hyperparameter_grid:
         num_leaves: [15, 31]

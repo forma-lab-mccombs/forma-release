@@ -241,7 +241,7 @@ class ConstraintCorrectionLayer(nn.Module):
 
         # Batched solve: Q @ lam = -r  -> [B, max_nc]
         # Layered fallback mirroring reconcile_batch's Fix A (PR #99/#100): the
-        # bare `pinv` here was the parallel gap that crashed r8e3a's predict twice
+        # bare `pinv` here was the parallel gap that crashed an earlier internal run's predict twice
         # — `pinv` runs an SVD internally, so a "SVD did not converge" raises right
         # back out of the except and kills the whole forward. We now degrade
         # gracefully: solve -> lstsq -> zero correction for this batch (+ ERROR
@@ -774,7 +774,7 @@ class FormaModel(L.LightningModule):
             # suggest a degenerate error-independent b* = 1/(2e) — that is
             # exactly what happens if the detach is dropped; guarded by
             # test_beta_nll_weight_is_stop_gradient).
-            # beta_nll=0.0 leaves the r11e4 pure-Laplace path bit-identical.
+            # beta_nll=0.0 leaves the pure-Laplace path bit-identical.
             if getattr(self.hparams, 'beta_nll', 0.0) > 0.0:
                 loss = loss * b.detach().pow(self.hparams.beta_nll)
         elif self.hparams.loss_type == 'student_t':
@@ -815,7 +815,7 @@ class FormaModel(L.LightningModule):
             self.parameters(), lr=self.hparams.lr, weight_decay=self.hparams.weight_decay)
 
         # Default ('constant'): the canonical constant-LR AdamW — return the bare
-        # optimizer exactly as before, so the r10 training path is bit-identical.
+        # optimizer exactly as before, so the canonical training path is bit-identical.
         if getattr(self.hparams, 'lr_schedule', 'constant') == 'constant':
             return optimizer
 

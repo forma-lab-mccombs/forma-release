@@ -30,8 +30,8 @@ likelihood tracks) from an OPTIONAL `{stem}.nll.json` sidecar
 (`{"family": "gaussian"|"laplace"|"student_t", "df": <float|null>}`); when absent it
 defaults to **Gaussian**. So Laplace / Student-t arms REQUIRE a sidecar, or they are
 silently scored as Gaussian — which quietly invalidates any Laplace/Student-t-vs-
-Gaussian comparison. This bit the r11 CRPS/NLL pool and R13's Laplace arm: until
-the R14 fix, train.py's streaming forecast save (the only one in use for Forma)
+Gaussian comparison. This bit an earlier internal CRPS/NLL pool and the paper-submission run's Laplace
+arm: until the camera-ready fix, train.py's streaming forecast save (the only one in use for Forma)
 wrote no sidecar at all, and filing forecasts into a store carried only the
 parquet, so the sidecars were staged by hand.
 
@@ -70,7 +70,7 @@ def main() -> None:
     ap.add_argument('--student-t-df', type=float, default=6.0,
                     help='Degrees of freedom for student_t arms (default 6.0, the value all '
                          'repo student_t configs use). df is NOT inferable from the filename, '
-                         'so verify it for any non-r9e5 student_t arm.')
+                         'so verify it for any student_t arm not trained at df 6.')
     ap.add_argument('--glob', default='*__predictions.parquet',
                     help='Forecast files to consider, as a pattern relative to DIRECTORY '
                          '(default: every *__predictions.parquet). Only .parquet files count, '

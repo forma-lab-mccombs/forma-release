@@ -35,8 +35,8 @@ classifiers = [
 #
 # Ranges stay deliberately wide (CI installs unpinned and exercises considerably
 # newer releases than the recorded environment) but every one carries an upper
-# bound at the next MAJOR. The R14 digits' environment is in docs/ACCEPTANCE.md §8;
-# `requirements-lock.txt` pins the earlier R13 run's (see README "Reproducing the
+# bound at the next MAJOR. The camera-ready digits' environment is in docs/ACCEPTANCE.md §8;
+# `requirements-lock.txt` pins the earlier paper-submission run's (see README "Reproducing the
 # recorded environment").
 dependencies = [
     "numpy>=2,<3",

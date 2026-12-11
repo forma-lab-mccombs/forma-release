@@ -28,11 +28,12 @@ The Hugging Face repo publishes ``checkpoints/forma_gaussian_seed{60..64}.ckpt``
 (family forma_fgrid) and ``checkpoints/forma_laplace_seed{60..64}.ckpt`` (family
 forma_lap05_fgrid); the script used to look only for ``{family}_seed{seed}.ckpt``,
 so a reviewer who downloaded the weights as documented could not run it. That
-legacy name is also how the R13 checkpoints were named, so a file found only under
-it is refused unless ``--allow-legacy-checkpoint-names`` is passed: an upgraded R13
-checkout must not silently run R13 weights with R14 configs. The R13 Hub revision
-used the R14 names too, so the resolved file is also identified by its sha256
-against the published R13/R14 sets. Data-free: the checkpoint files are small
+legacy name is also how the paper-submission-release checkpoints were named, so a file
+found only under it is refused unless ``--allow-legacy-checkpoint-names`` is
+passed: an upgraded paper-submission-release checkout must not silently run submission
+weights with camera-ready configs. The paper-submission release on the Hub used the
+camera-ready names too, so the resolved file is also identified by its sha256
+against the published submission/camera-ready sets. Data-free: the checkpoint files are small
 placeholders whose digests the tests patch into those sets; nothing is loaded.
 """
 import hashlib
@@ -82,13 +83,13 @@ def test_legacy_name_is_not_a_default_candidate():
             c.name for c in pf.checkpoint_candidates(Path("ck"), family, 60, allow_legacy=True)]
 
 
-def test_legacy_name_alone_is_refused_as_possibly_r13(tmp_path):
+def test_legacy_name_alone_is_refused_as_possibly_submission(tmp_path):
     (tmp_path / "forma_lap05_fgrid_seed63.ckpt").write_bytes(b"")
     with pytest.raises(SystemExit) as ei:
         pf.resolve_checkpoint(tmp_path, "forma_lap05_fgrid", 63)
     msg = str(ei.value.code)
     assert "forma_lap05_fgrid_seed63.ckpt" in msg
-    assert "R13" in msg
+    assert "submission" in msg
     assert "forma_laplace_seed63.ckpt" in msg        # the Hub name to fetch
     assert "hf download" in msg
     assert "--allow-legacy-checkpoint-names" in msg  # the explicit opt-in
@@ -99,7 +100,7 @@ def test_legacy_name_with_opt_in_is_used_with_a_warning(tmp_path, capsys):
     got = pf.resolve_checkpoint(tmp_path, "forma_lap05_fgrid", 63, allow_legacy=True)
     assert got == tmp_path / "forma_lap05_fgrid_seed63.ckpt"
     err = capsys.readouterr().err
-    assert "WARNING" in err and "R13" in err
+    assert "WARNING" in err and "submission" in err
 
 
 def test_opt_in_still_prefers_the_hub_name_silently(tmp_path, capsys):
@@ -119,7 +120,7 @@ def test_missing_checkpoint_lists_every_name_tried(tmp_path):
     assert "hf download" in msg
 
 
-# ── content check: R13 weights sit under the R14 Hub names ─────────────────────
+# ── content check: paper-submission weights sit under the camera-ready Hub names ─────
 
 def _fake_digests(monkeypatch, r13, r14):
     """Point the known-digest sets at fake files' contents: {hub name: bytes}."""
@@ -136,7 +137,7 @@ def test_known_digests_cover_every_hub_name_once():
     assert len(set(digests)) == 20 and all(len(d) == 64 for d in digests)
 
 
-def test_r13_weights_under_the_hub_name_are_refused(tmp_path, monkeypatch):
+def test_submission_weights_under_the_hub_name_are_refused(tmp_path, monkeypatch):
     _fake_digests(monkeypatch, r13={"forma_gaussian_seed60.ckpt": b"r13 weights"},
                   r14={"forma_gaussian_seed60.ckpt": b"r14 weights"})
     ckpt = tmp_path / "forma_gaussian_seed60.ckpt"
@@ -145,20 +146,20 @@ def test_r13_weights_under_the_hub_name_are_refused(tmp_path, monkeypatch):
     with pytest.raises(SystemExit) as ei:
         pf.check_checkpoint_content(ckpt, "forma_fgrid", 60)
     msg = str(ei.value.code)
-    assert "R13" in msg and hashlib.sha256(b"r13 weights").hexdigest() in msg
+    assert "submission" in msg and hashlib.sha256(b"r13 weights").hexdigest() in msg
     assert "hf download" in msg and "--allow-r13-checkpoints" in msg
 
 
-def test_r13_weights_with_opt_in_are_used_with_a_warning(tmp_path, monkeypatch, capsys):
+def test_submission_weights_with_opt_in_are_used_with_a_warning(tmp_path, monkeypatch, capsys):
     _fake_digests(monkeypatch, r13={"forma_laplace_seed62.ckpt": b"r13"}, r14={})
     ckpt = tmp_path / "forma_laplace_seed62.ckpt"
     ckpt.write_bytes(b"r13")
     pf.check_checkpoint_content(ckpt, "forma_lap05_fgrid", 62, allow_r13=True)
     err = capsys.readouterr().err
-    assert "WARNING" in err and "R13" in err
+    assert "WARNING" in err and "submission" in err
 
 
-def test_r13_weights_under_the_legacy_name_are_refused_even_with_its_opt_in(tmp_path, monkeypatch):
+def test_submission_weights_under_the_legacy_name_are_refused_even_with_its_opt_in(tmp_path, monkeypatch):
     """--allow-legacy-checkpoint-names accepts the name; the content check still runs."""
     _fake_digests(monkeypatch, r13={"forma_laplace_seed63.ckpt": b"r13"}, r14={})
     (tmp_path / "forma_lap05_fgrid_seed63.ckpt").write_bytes(b"r13")
@@ -167,7 +168,7 @@ def test_r13_weights_under_the_legacy_name_are_refused_even_with_its_opt_in(tmp_
         pf.check_checkpoint_content(ckpt, "forma_lap05_fgrid", 63)
 
 
-def test_r14_weights_pass_silently(tmp_path, monkeypatch, capsys):
+def test_camera_ready_weights_pass_silently(tmp_path, monkeypatch, capsys):
     _fake_digests(monkeypatch, r13={"forma_gaussian_seed61.ckpt": b"r13"},
                   r14={"forma_gaussian_seed61.ckpt": b"r14"})
     ckpt = tmp_path / "forma_gaussian_seed61.ckpt"
@@ -176,7 +177,7 @@ def test_r14_weights_pass_silently(tmp_path, monkeypatch, capsys):
     assert capsys.readouterr().err == ""
 
 
-def test_another_r14_checkpoint_under_this_name_is_refused(tmp_path, monkeypatch):
+def test_another_camera_ready_checkpoint_under_this_name_is_refused(tmp_path, monkeypatch):
     _fake_digests(monkeypatch, r13={}, r14={"forma_gaussian_seed61.ckpt": b"g61",
                                             "forma_laplace_seed61.ckpt": b"l61"})
     ckpt = tmp_path / "forma_gaussian_seed61.ckpt"

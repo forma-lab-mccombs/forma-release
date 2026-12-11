@@ -72,7 +72,7 @@ import numpy as np
 import pandas as pd
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DATASET_TAG = "r14_node_optionD_indfe_val8"   # the camera-ready (R14) tag
+DATASET_TAG = "r14_node_optionD_indfe_val8"   # the camera-ready build's tag
 
 
 # ---------------------------------------------------------------------------
@@ -139,7 +139,8 @@ def _build_synth_tuple(tmp: Path):
     pb.build_tuple = _capturing_build_tuple
     try:
         # Pin the tag rather than rely on the companion's default (which moved
-        # from the R13 to the R14 tag with the camera-ready release).
+        # from the paper-submission build's tag to the camera-ready one with the
+        # camera-ready release).
         written = build(raw_path, out_dir=tmp, dataset_tag=DATASET_TAG,
                         which=("tuple",), verbose=False)
     finally:

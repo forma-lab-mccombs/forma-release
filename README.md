@@ -16,17 +16,20 @@ This repo is **inference-first**: a reviewer goes checkpoint → forecast parque
 Real-data reproduction requires WRDS/Compustat credentials and the companion
 package's dataset build.
 
-> **This is the camera-ready (R14) release** of the ICAIF '26 paper. The
-> camera-ready revision re-ran every model on a refreshed build,
-> `r14_node_optionD_indfe_val8`, so every number, checkpoint and artifact
-> changed from the pre-camera-ready (R13) release. What changed in the build:
-> the asinh scale k now targets total kurtosis 3 (R13 used excess 3), the CRSP
+> **This is the camera-ready release** of the ICAIF '26 paper. The
+> camera-ready revision re-ran every model on a refreshed build (the
+> camera-ready build, dataset tag `r14_node_optionD_indfe_val8`), so every
+> number, checkpoint and artifact changed from the paper-submission release (the
+> version the paper was reviewed on). What changed in the build:
+> the asinh scale k now targets total kurtosis 3 (the paper-submission build used
+> excess 3), the CRSP
 > link-window trim is gone (WRDS Compustat only), and the no-CV train+val union
 > is deduplicated on the tuple key. Splits, seeds, architectures and
-> parameter counts are unchanged. The R13 state of this repository is tagged
-> `r13`; the R13 weights and artifacts stay on the Hugging Face Hub at the `r13`
-> revision of each repo. R13 and R14 scores live in different normalized spaces
-> and on different samples, so never compare them as magnitudes.
+> parameter counts are unchanged. The submission state of this repository is
+> at git tag `r13`; the paper-submission weights and artifacts stay on the Hugging
+> Face Hub at the `r13` revision of each repo. Paper-submission-round and
+> camera-ready scores live in different normalized spaces and on different
+> samples, so never compare them as magnitudes.
 
 **Verified:** the published checkpoints are the ones that produced the paper's
 numbers (md5-identical to the training fleet's), and the canonical artifacts
@@ -96,13 +99,13 @@ against the submission schema. If that one passes, the plumbing works.
 
 ### Reproducing the recorded environment
 
-The R14 numbers in [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) were produced in
+The camera-ready numbers in [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) were produced in
 the environment its §8 records: Python 3.12.4, numpy 2.3.2, pandas 2.2.3,
 pyarrow 24.0.0, scipy 1.15.1, torch 2.7.1+cu126, with Lightning 2.5.2 (§1). Pin
 those versions when you want the environment behind the recorded digits.
 
 [`requirements-lock.txt`](requirements-lock.txt) is **not** that environment. It
-holds the direct pins of the earlier R13 acceptance run (numpy 2.4.2,
+holds the direct pins of the earlier paper-submission acceptance run (numpy 2.4.2,
 pandas 2.2.3, pyarrow 23.0.1, torch 2.10.0 CPU). It is kept as a known-good
 install on the same pandas major as the recorded digits, not as their exact
 environment:
@@ -160,7 +163,7 @@ embedding dimensions before running.
 
 All real-data commands consume a canonical ProForma-20Q build. Build it once with
 the companion package (WRDS credentials required), pinning the frozen canonical
-(R14) regularization stats so the eval space matches the paper:
+(camera-ready) regularization stats so the eval space matches the paper:
 
 ```bash
 proforma20q build --wrds-user <you> --reg-stats canonical   # -> data/processed/...
@@ -206,7 +209,7 @@ by `mixture_calibration.py`.
 | **Table 1 — Random Forest** | `python scripts/regen_rf.py` → `proforma20q evaluate …` (GPU/cuML; see script header). The camera-ready forests ran **unseeded**: cuML 25.12 dropped `random_state` through the wrapper, so a rerun reproduces the protocol, not the published forests bit for bit (the wrapper now passes the seed and warns if it is dropped). |
 | **Table 1 — Chained GBM (L1 / L2)** | `python scripts/regen_gbm.py` → `proforma20q evaluate …` (requires the `pf_full_glm` build; see script header) |
 | **Table 1 — Chronos-2** | `python -m forma.train --config configs/r14_chronos2_raw12q.yaml --forecast-splits test`; Panel C CRPS via `python scripts/chronos_quantile_calibration.py …`; degenerate-σ share via `python scripts/chronos_degenerate_share.py …` |
-| **Table 1 — LLM column** | pin the sample (no spend) on the **R13** build it was drawn from (build it with proforma-20q at commit `645ef94`; the pinned R14 companion cannot produce it): `python scripts/llm/llm_benchmark.py --build-origins-only --source tuples --present-in-q0 --sample-mode var-block --n-firms 133 --min-block 4 --max-block 20 --seed 20260615 --noise-subset-size 200 --data-dir <r13 data-root> --feature-set pf_full --dataset r13_node_optionD_indfe_val8` (verify fingerprint `5715abbe3f9f5c3f`; a fresh WRDS pull can differ, see the R14 note linked below), then run each arm/model: `… --origins-file <origins.csv> --expect-origins-sha 5715abbe3f9f5c3f --prompt-version {unstructured,structured} --model {claude-opus-4-8,claude-sonnet-5,gpt-5.5} --batch`. The camera-ready column re-scores the archived responses on R14 without new API calls: `python scripts/llm/llm_renormalize.py --csv <archived>/*_predictions.csv --processed-dir <r14 build> --dataset-tag r14_node_optionD_indfe_val8 --out-dir <pool>/forecasts` (see [the LLM column on R14](#the-llm-column-on-r14)). |
+| **Table 1 — LLM column** | pin the paper's LLM sample (no spend) on the **submission** build it was drawn from (build it with proforma-20q at commit `645ef94`; the pinned camera-ready companion cannot produce it): `python scripts/llm/llm_benchmark.py --build-origins-only --source tuples --present-in-q0 --sample-mode var-block --n-firms 133 --min-block 4 --max-block 20 --seed 20260615 --noise-subset-size 200 --data-dir <submission data-root> --feature-set pf_full --dataset r13_node_optionD_indfe_val8` (verify fingerprint `5715abbe3f9f5c3f`; a fresh WRDS pull can differ, see the camera-ready note linked below), then run each arm/model: `… --origins-file <origins.csv> --expect-origins-sha 5715abbe3f9f5c3f --prompt-version {unstructured,structured} --model {claude-opus-4-8,claude-sonnet-5,gpt-5.5} --batch`. The camera-ready column re-scores the archived responses on the camera-ready build without new API calls: `python scripts/llm/llm_renormalize.py --csv <archived>/*_predictions.csv --processed-dir <camera-ready build> --dataset-tag r14_node_optionD_indfe_val8 --out-dir <pool>/forecasts` (see [the LLM column on the camera-ready build](#the-llm-column-on-the-camera-ready-build)). |
 | **Table 1 — Naive / Fade / ElasticNet** | `proforma20q baselines --which naive,fade,elasticnet` (reference baselines shipped by the benchmark package) |
 | **T1 / F1 Diebold-Mariano stars** | `python scripts/dm_tests.py --exp_dir <pool> --reference forma_fgrid__pf_full` (quarter-clustered, Newey-West h−1, HLN-corrected) |
 
@@ -245,28 +248,30 @@ distributed. Full LLM regeneration costs real API spend and is not required for
 review — the harness, byte-exact prompt arms, and pinned-sample recipe are what
 ship.
 
-### The LLM column on R14
+### The LLM column on the camera-ready build
 
 The camera-ready LLM column was **not** re-queried. The LLMs forecast raw USD, and
 the standardized `prediction` the evaluator scores is computed afterwards from the
 build's regularization statistics. So `scripts/llm/llm_renormalize.py` re-applies
-that map, with the R14 build's statistics, to the archived R13-run `pred_raw`
-values. All 2,103 origins and every row are kept. Two consequences:
+that map, with the camera-ready build's statistics, to the archived `pred_raw`
+values of the paper-submission run. All 2,103 origins and every row are kept. Two consequences:
 
-- **The pin is drawn on the R13 build.** Build it with proforma-20q at commit
-  `645ef94`, its last pre-R14 `main`, whose default tag is
-  `r13_node_optionD_indfe_val8`. The R14 companion this release pins cannot
-  produce it: `--tag r13_node_optionD_indfe_val8` there writes R14 data under
-  the R13 name, and the pin then fails its fingerprint check. On that build, run
+- **The paper's LLM sample is drawn on the paper-submission build.** Build it with
+  proforma-20q at commit `645ef94`, its last `main` before the camera-ready
+  build, whose default tag is `r13_node_optionD_indfe_val8`. The camera-ready
+  companion this release pins cannot produce it:
+  `--tag r13_node_optionD_indfe_val8` there writes camera-ready data under the
+  paper-submission build's tag, and the pin then fails its fingerprint check. On that build, run
   `--build-origins-only` with `--dataset r13_node_optionD_indfe_val8` to recover
-  fingerprint `5715abbe3f9f5c3f`. Drawn on R14 the same seed gives a different sample,
+  fingerprint `5715abbe3f9f5c3f`. Drawn on the camera-ready build the same seed gives a different sample,
   because the eligible pool grew from 321,892 origins / 12,230 firms to
   370,934 / 13,299. Even at `645ef94`, a fresh WRDS pull is a different Compustat
   vintage from the paper's, so the firm universe and the fingerprint can differ;
   the fingerprint check then fails loudly rather than silently.
-- **87 of the 2,103 origins (4.1%) saw less history than the R14 build holds.**
-  Their R13 prompts left blank 11,906 history cells that R14 fills: the
-  quarters the dropped CRSP trim restores. A fresh run on R14 prompts would
+- **87 of the 2,103 origins (4.1%) saw less history than the camera-ready build holds.**
+  Their paper-submission-build prompts left blank 11,906 history cells that the
+  camera-ready build fills: the quarters the dropped CRSP trim restores. A fresh
+  run on camera-ready prompts would
   differ for those origins. On the 2,016 unchanged-prompt origins every model's
   R² moves by at most 0.005.
 
@@ -295,10 +300,10 @@ needs `--model`.
 **Benchmarking a new model** (e.g. `claude-opus-5-5`) on ProForma-20Q is best
 done with the LLM track of the
 [proforma-20q](https://github.com/forma-lab-mccombs/proforma-20q) package. It
-draws its sample on the current R14 build and scores through `proforma20q
+draws its sample on the current camera-ready build and scores through `proforma20q
 evaluate`, so LLMs, Forma and the baselines share one scorer. This harness is
 the paper's frozen protocol. Use it to reproduce or extend the paper's own
-column, which needs the R13 build described above.
+column, which needs the paper-submission build described above.
 
 ## What ships vs. what is regenerated
 
@@ -413,15 +418,15 @@ Hub-hosted files **and** of the fleet's own outputs; use them to verify a downlo
 > (`forma_fgrid` in configs, forecasts and `--family`) as `forma_gaussian_*` and
 > the Laplace family (`forma_lap05_fgrid`) as `forma_laplace_*`. Earlier versions
 > of this table listed the config-style names (`forma_fgrid_seed*`,
-> `forma_lap05_fgrid_seed*`), which the Hub used only briefly during R13.
+> `forma_lap05_fgrid_seed*`), which the Hub used only briefly during the paper-submission round.
 > `predict_forma.py` reads the Hub names, and refuses a checkpoint found only
-> under the R13-era `{family}_seed{seed}.ckpt` name unless you pass
-> `--allow-legacy-checkpoint-names`. Superseded R13 checkpoints stay at the
-> `r13` revision of the Hub repo; they are not valid against the R14 statistics.
+> under the submission-era `{family}_seed{seed}.ckpt` name unless you pass
+> `--allow-legacy-checkpoint-names`. Superseded submission checkpoints stay at the
+> `r13` revision of the Hub repo; they are not valid against the camera-ready statistics.
 > That revision used the **same** `forma_{gaussian,laplace}_seed*.ckpt` names, so
 > an earlier download sits exactly where `--family` looks. `--family` therefore
 > also hashes each checkpoint it resolves: it refuses one whose sha256 is a
-> published R13 checkpoint's (re-fetch with `hf download … --force-download`, or
+> published paper-submission checkpoint's (re-fetch with `hf download … --force-download`, or
 > pass `--allow-r13-checkpoints` to run it anyway), and warns on stderr about one
 > that matches no published checkpoint. The digests it checks are the Hub's own
 > (each file's LFS sha256 at `main` and at `r13`); they are listed in

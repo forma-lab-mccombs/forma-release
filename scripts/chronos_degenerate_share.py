@@ -26,8 +26,8 @@
 measured on a pool's exact common sample.
 
 Backs the paper's "degenerate zero-width intervals on flat contexts (~x% of
-cells) admit no usable log score even under a 1e-4 scale floor" (results.tex,
-Panel C prose; appendix_model_body.tex, Chronos-2 paragraph), committed as
+cells) admit no usable log score even under a 1e-4 scale floor" (the paper's
+Panel C text and its Chronos-2 appendix paragraph), committed as
 results_panels/full_sample_likelihood/chronos_raw_calibration/
 degenerate_sigma_share.csv. "Degenerate" is sigma <= 1e-4, the evaluate.py
 --sigma-floor default, i.e. the cells where the floor binds. chronos_ts.py logs
@@ -45,12 +45,12 @@ build them.
 
 Reads only the memmapped caches (~2.5 GB per member), in chunks.
 
-Usage (R14 likelihood pool, the paper number):
-  python scripts/chronos_degenerate_share.py --pool <forecasts>/r14_lik_pool \
+Usage (camera-ready likelihood pool, the paper number):
+  python scripts/chronos_degenerate_share.py --pool <forecasts>/lik_pool \
       --expected-n 379859933 \
       --out results/panels/full_sample_likelihood/chronos_raw_calibration/degenerate_sigma_share.csv
 
-The CSV's `pool` column is the --pool directory's name (`r14_lik_pool` in the
+The CSV's `pool` column is the --pool directory's name (`lik_pool` in the
 committed file).
 """
 

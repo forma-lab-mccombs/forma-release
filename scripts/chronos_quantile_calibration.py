@@ -315,7 +315,8 @@ def main() -> None:
     ap.add_argument('--clip-rail', dest='clip_rail', type=float, default=6.0,
                     help="|truth| at-or-beyond this value counts as rail-saturated "
                          "in saturation_split.csv. Must match the build's label "
-                         "clip (configs' max_abs_zscore; 6.0 for every r13 and r14 build).")
+                         "clip (configs' max_abs_zscore; 6.0 for both the submission and "
+                         "camera-ready builds).")
     add_dataset_tag_argument(ap)
     add_processed_dir_argument(ap)
     args = ap.parse_args()
@@ -458,7 +459,7 @@ def main() -> None:
             h = horizons[b_id % grid.n_h]
 
             # Chronos-2 emits mild quantile crossing on a nontrivial share of
-            # rows (~8.5% at pf_full scale on the R13 build). The predictive-CDF scoring
+            # rows (~8.5% at pf_full scale on the paper-submission build). The predictive-CDF scoring
             # needs nondecreasing knots -> sort those rows. The same-run
             # cross-check below must use the RAW order: the writer integrated
             # the mean over the levels as emitted, and interior grid weights

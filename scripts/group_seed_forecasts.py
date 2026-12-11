@@ -40,7 +40,7 @@ and no retraining.
 
 Crucially it carries each forecast's `{stem}.nll.json` density sidecar along to
 the matching new stem — without it the Laplace arms get mis-scored as Gaussian
-(the exact r11 sidecar-drop bug). The seed for each source file is read from the
+(the exact sidecar-drop bug that hit an earlier internal run). The seed for each source file is read from the
 archive MANIFEST.tsv `seed` column (or an already-seeded filename).
 
 This script is model-agnostic (schema-driven) — Forma and FFNN both work. NOTE the
@@ -63,8 +63,8 @@ one per seed or one glob that catches them all.
     python scripts/group_seed_forecasts.py \
         --src  <forecasts>/all \
         --dest <forecasts>/mixture_pool/forecasts \
-        --arm forma_gauss_clamp "forma-r11_fp32_r10e8*__pf_full__test__predictions.parquet" \
-        --arm forma_laplace     "forma-r11e4?_laplace_fp32_*__pf_full__test__predictions.parquet" \
+        --arm forma_gauss_clamp "<gaussian seed glob>__pf_full__test__predictions.parquet" \
+        --arm forma_laplace     "<laplace seed glob>__pf_full__test__predictions.parquet" \
         --apply
 
 2. --materialize -> the canonical single-model ensemble. Writes ONE moment-matched
@@ -76,7 +76,7 @@ one per seed or one glob that catches them all.
     python scripts/group_seed_forecasts.py \
         --src  <forecasts>/all \
         --dest <forecasts>/paper_current \
-        --arm forma "forma-r11_fp32_r10e8*__pf_full__test__predictions.parquet" \
+        --arm forma "<seed glob>__pf_full__test__predictions.parquet" \
         --materialize --apply
 """
 import argparse
@@ -211,7 +211,7 @@ def _materialize_arm(token, rows, src, dest, apply):
 
     prediction = mean_k(mu_k); sigma = sqrt(mean_k(sigma_k^2) + var_k(mu_k)) — the
     equal-weight mixture's law-of-total-variance projection onto a single density of
-    the family (sigma is the predictive std in gaussian AND the r11 laplace
+    the family (sigma is the predictive std in gaussian AND the paper's laplace
     convention, so the formula is uniform). The result is a standard-schema
     {token}__{fs}__{split}__predictions.parquet (+ matching sidecar iff non-Gaussian):
     a first-class single-model "Forma (seed-ensemble)" forecast that scores under the

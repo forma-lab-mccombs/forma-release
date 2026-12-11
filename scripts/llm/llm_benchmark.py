@@ -2715,7 +2715,7 @@ def main():
                         help="Restrict the per-firm primitive forecast set to items "
                              "non-null at Q0 specifically. REQUIRED FOR PARITY with "
                              "the canonical Forma, which sets `present_in_q0: true` "
-                             "(r7e1b / r10e8a and the closed-overhang config) — pass "
+                             "(every canonical Forma config, closed-overhang included) — pass "
                              "this on every production run. Default (off) scopes to "
                              "items present anywhere in the history window, which does "
                              "NOT match canonical Forma; use it only for the "

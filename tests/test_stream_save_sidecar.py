@@ -26,8 +26,8 @@
 
 evaluate.py scores a forecast with no `{stem}.nll.json` as Gaussian. train.py's
 chunked streaming save is the only forecast writer in use for Forma (the old
-in-memory _save_forecasts has no caller), and it wrote no sidecar, so R13's
-Laplace seeds had to be labelled by hand. The repair tool
+in-memory _save_forecasts has no caller), and it wrote no sidecar, so the submission
+run's Laplace seeds had to be labelled by hand. The repair tool
 scripts/write_nll_sidecars.py missed them too (it only recognised the substring
 'laplace', not the `lap05` arm token).
 """

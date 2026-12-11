@@ -331,7 +331,7 @@ def create_model(model_config: Dict[str, Any], data_config: Dict[str, Any] = Non
 
 def check_ffnn_epochs(model_name: str, model_type: str, model) -> None:
     """Refuse an FFNN whose `epochs` is < 1 (e.g. the -1 "set me from the CV run"
-    sentinel the R14 benchmark configs carry). FeedForwardModel itself would
+    sentinel the camera-ready benchmark configs carry). FeedForwardModel itself would
     silently train zero epochs and predict from untrained weights."""
     if model_type == 'ffnn' and getattr(model, 'epochs', 1) < 1:
         raise ValueError(
@@ -490,7 +490,7 @@ def walk_forward_validation(model: BaseModel, data_module, config: Dict[str, Any
         # Opt-in gradient clipping (trainer.gradient_clip_val). Insurance against
         # loss/gradient spikes from the unclipped regularized inputs — without it a
         # single extreme batch inflates Adam's second moments and suppresses learning
-        # for thousands of steps (the r10e6 Forma-MSE collapse). Config-driven so the
+        # for thousands of steps (it collapsed an earlier internal Forma-MSE run). Config-driven so the
         # canonical Gaussian runs are byte-unchanged unless a config asks for it.
         if 'gradient_clip_val' in trainer_config:
             trainer_kwargs['gradient_clip_val'] = trainer_config['gradient_clip_val']
@@ -663,7 +663,7 @@ def reconcile_batch(batch, mu, sigma_sq, batch_idx):
     W_inv_raw = sigma_sq_dense / (s ** 2 + 1e-8)
     # Wide clamp: float64 cond-number headroom is tight at 15 orders of
     # magnitude, but tightening empirically hurt reconciled R² by ~5 ppt
-    # across all r7/r8 arms (PR #100 measurement). The rare ill-conditioned
+    # across the arms measured in PR #100. The rare ill-conditioned
     # batches that DO trigger are caught by the outer try/except below; no
     # need to penalize the median graph to prevent a tail-event crash.
     W_inv = W_inv_raw.clamp(min=1e-6, max=1e9) * future_mask.float() * valid_mask.float()
@@ -784,7 +784,7 @@ def load_lightning_checkpoint(model, checkpoint_path):
     ``forecast_name`` override set it on the instance. Without carrying it over,
     every predict-only (``--checkpoint``) Forma run named its forecast ``forma``
     (generate_predictions' default), so the Gaussian and Laplace arms collided
-    and dropped out of their seed-mixture families (R13 renamed them by hand).
+    and dropped out of their seed-mixture families (the paper-submission run renamed them by hand).
     """
     name = getattr(model, 'model_name', None)
     loaded = model.__class__.load_from_checkpoint(str(checkpoint_path))
@@ -1006,7 +1006,7 @@ def generate_predictions(model: BaseModel, data_module, config: Dict[str, Any], 
         # (_save_forecasts, the old in-memory path that also calls _write_nll_sidecar,
         # has no caller), and it wrote none, so a Laplace/Student-t
         # Forma forecast was scored as Gaussian by evaluate.py unless a sidecar was
-        # staged by hand (R13's lap05 seeds were). For gaussian/mse this writes
+        # staged by hand (the paper-submission run's lap05 seeds were). For gaussian/mse this writes
         # nothing and removes a stale one (_write_nll_sidecar).
         _write_nll_sidecar(model, save_path)
         if latest_path is not None:
@@ -1023,9 +1023,9 @@ def generate_predictions(model: BaseModel, data_module, config: Dict[str, Any], 
         else:
             device = torch.device('cpu')
 
-        # fp16 autocast at predict by default (matches r10 forecasts, which are
-        # therefore fp16-quantized). inference.fp32: true gates it OFF for clean
-        # fp32 predictions — used by the companion job that de-quantizes r10e8a/b.
+        # fp16 autocast at predict by default (matches earlier internal forecasts, which
+        # are therefore fp16-quantized). inference.fp32: true gates it OFF for clean
+        # fp32 predictions — used by a companion job that de-quantized earlier fp16 runs.
         # Default false => use_amp unchanged => bit-identical to prior behavior.
         force_fp32 = bool(config.get('inference', {}).get('fp32', False))
         use_amp = bool(torch.cuda.is_available()) and not force_fp32
@@ -1311,7 +1311,7 @@ def main():
     parser.add_argument('--comment', type=str, help='Comment for the experiment')
     parser.add_argument(
         '--resume-dir', type=str, default=None,
-        help='Re-enter an EXISTING experiment directory (e.g. results/r9e2_random_forest_20260604_120000) '
+        help='Re-enter an EXISTING experiment directory (e.g. results/random_forest_20260604_120000) '
              'instead of creating a fresh timestamped one. Use this to resume a crashed/OOM-killed baseline '
              'run: any (target, horizon) sub-models already in <resume-dir>/models are skipped and training '
              'picks up where it left off. The per-sub-model streaming + resume is what the Random Forest '
