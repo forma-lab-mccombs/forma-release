@@ -2,8 +2,8 @@
 #
 # >>> SEQUENCED: RUN THIS FIRST, then set `epochs` in each
 # r14_ffnn_{large,linear}_betanll_seed*.yaml from its best-val epoch. <<< no_cv:false -> trains on 1971-2001 and early-stops on the
-# 8-year val fold (2002-2009). The submission-build epochs do NOT transfer: the build changed
-# (normalization, and +17% raw rows vs the submission build: 292,812 / 1,708,447; the trim
+# 8-year val fold (2002-2009). The paper-submission-build epochs do NOT transfer: the build changed
+# (normalization, and +17% raw rows vs the paper-submission build: 292,812 / 1,708,447; the trim
 # removed 14.63% of the untrimmed panel). skip_predict:true (diagnostic only).
 #
 #   python -m forma.train --config configs/r14_ffnn_betanll_cv.yaml --forecast-splits test
@@ -46,7 +46,7 @@ data:
         end: 6999
 
   feature_engineering:
-    k_target_total_kurtosis: 3.0   # CORRECTED target (#285): TOTAL/Pearson kurtosis 3. The submission build pinned the legacy 6.0.
+    k_target_total_kurtosis: 3.0   # CORRECTED target (#285): TOTAL/Pearson kurtosis 3. The paper-submission build pinned the legacy 6.0.
     tuple_max_abs_zscore: 6.0   # Forma runtime clamp (PR #138). Ignored by the tabular pipeline + make_dataset.
     reg_mu_scale_lag: 0
     reg_mu_feature_lags: [0]

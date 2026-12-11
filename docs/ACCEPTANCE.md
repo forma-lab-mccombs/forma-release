@@ -11,7 +11,7 @@ reproducing — scores are only comparable against a fixed evaluator version.
 **Summary: every number checked reproduces exactly.** The Hub checkpoints are byte-identical to the fleet's output. Panel A (Forma, both FFNNs) and Panel C (Laplace and Gaussian mixture NLL, CRPS, coverage) reproduce the research pipeline as exact doubles. The two evaluators agree bit for bit on Forma's R² and MAE. Every result below is on the published common sample
 of **379,859,933** cells.
 
-> **Superseded record.** The submission acceptance record — build
+> **Superseded record.** The paper-submission acceptance record — build
 > `r13_node_optionD_indfe_val8`, 327,244,429 cells, Forma R² 0.289 — is at the
 > `r13` tag of this repository. Its numbers are not comparable with the ones
 > below: the camera-ready build re-fit the asinh scale k and grew the sample, so the
@@ -176,17 +176,17 @@ on all 2,497 checked columns (0 drift).
   (cuML 25.12 dropped `random_state` through the wrapper), so `regen_rf.py`
   reproduces the protocol, not the published forests bit for bit.
 - **Regeneration of forecasts from the shipped checkpoints.** Not re-run here:
-  inference needs the GPU environment the fleet ran on (the submission round measured ~91 h per
+  inference needs the GPU environment the fleet ran on (the paper-submission round measured ~91 h per
   seed on a CPU-only machine). Checkpoint integrity is established by the byte
   comparison in §1 instead.
 - **ElasticNet re-fitting.** The camera-ready ElasticNet forecast is re-scored (§6), but
   the model was not re-fit: `proforma20q baselines --which elasticnet` exhausts
   memory at full scale with `n_jobs=-1`.
 - **Chronos-2 and the LLM column.** Not re-scored. The camera-ready LLM column
-  is the archived responses to the submission-build prompts, re-normalized onto
+  is the archived responses to the paper-submission-build prompts, re-normalized onto
   the camera-ready build
   (`scripts/llm/llm_renormalize.py`); the responses themselves are not
-  distributed. The paper's LLM sample (2,103 origins) is drawn on the submission build (fingerprint
+  distributed. The paper's LLM sample (2,103 origins) is drawn on the paper-submission build (fingerprint
   `5715abbe3f9f5c3f`).
 
 ## 8. Environment

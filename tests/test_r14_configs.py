@@ -27,7 +27,7 @@
 The camera-ready configs re-run every paper exhibit with (1) the corrected asinh-k target,
 TOTAL kurtosis 3 (#285), and (2) the untrimmed raw panel (#286), in their own
 processed dir. The third fix, the no_cv train+val dedup (#279), lives in code and
-is covered by test_no_cv_union_dedup.py. A config that quietly kept a submission-build value
+is covered by test_no_cv_union_dedup.py. A config that quietly kept a paper-submission-build value
 (the legacy 6.0, the trimmed raw file, data/processed's id maps) would train on
 the old data. Adapted from the research repo's test_r14_configs.py, without its
 config-generator and dataset-builder checks (neither ships here). Data-free.
@@ -63,13 +63,13 @@ def _load(path):
         return yaml.safe_load(f)
 
 
-def test_shipped_r14_config_set_is_complete_and_r13_is_gone():
+def test_shipped_camera_ready_config_set_is_complete_and_submission_configs_are_gone():
     assert sorted(Path(p).name for p in R14_PATHS) == EXPECTED_FILES
     assert not list((REPO / "configs").glob("r13_*.yaml"))
 
 
 @pytest.mark.parametrize("path", R14_PATHS, ids=lambda p: Path(p).stem)
-def test_r14_config_carries_the_data_fixes(path):
+def test_camera_ready_config_carries_the_data_fixes(path):
     data = _load(path)["data"]
     assert data["dataset_tag"] == TAG
     # #286: the untrimmed panel, never the CRSP-trimmed legacy file.

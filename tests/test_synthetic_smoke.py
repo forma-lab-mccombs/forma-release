@@ -139,7 +139,7 @@ def _build_synth_tuple(tmp: Path):
     pb.build_tuple = _capturing_build_tuple
     try:
         # Pin the tag rather than rely on the companion's default (which moved
-        # from the submission build's tag to the camera-ready one with the
+        # from the paper-submission build's tag to the camera-ready one with the
         # camera-ready release).
         written = build(raw_path, out_dir=tmp, dataset_tag=DATASET_TAG,
                         which=("tuple",), verbose=False)

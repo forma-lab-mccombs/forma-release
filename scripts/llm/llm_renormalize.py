@@ -63,29 +63,29 @@ Fidelity:
     benchmark's `TupleSource.int_of` would fall back to reading the gvkey as a
     dense firm id, i.e. another firm's data.
 
-Acceptance gate: run against the build the CSVs were produced on (the submission build) with
+Acceptance gate: run against the build the CSVs were produced on (the paper-submission build) with
 `--check-against <published parquets> --require-match`. The output must
 reproduce the published parquets key for key, within `--tol`, and reproduce
 the CSV's own `prediction` column. Only then point it at the new build.
 
     python scripts/llm/llm_renormalize.py \
         --csv <llm archive>/*_predictions.csv \
-        --processed-dir <submission build> --dataset-tag r13_node_optionD_indfe_val8 \
-        --out-dir <scratch>/renorm_r13 \
+        --processed-dir <paper-submission build> --dataset-tag r13_node_optionD_indfe_val8 \
+        --out-dir <scratch>/renorm_submission \
         --check-against <llm archive> --require-match
 
-The submission build comes from proforma-20q at commit 645ef94 (its last
+The paper-submission build comes from proforma-20q at commit 645ef94 (its last
 `main` before the camera-ready build; its default tag is
 r13_node_optionD_indfe_val8). The camera-ready companion this release pins
 cannot produce it: `--tag r13_node_optionD_indfe_val8` there writes camera-ready
-data under the submission build's tag.
+data under the paper-submission build's tag.
 
 and then, for the camera-ready LLM column, the same CSVs onto the camera-ready build:
 
     python scripts/llm/llm_renormalize.py \
         --csv <llm archive>/*_predictions.csv \
         --processed-dir <camera-ready build> --dataset-tag r14_node_optionD_indfe_val8 \
-        --out-dir <forecasts>/llm_r14
+        --out-dir <forecasts>/llm_camera_ready
 
 Outputs, per CSV `llm_{tag}_predictions.csv`:
 `<out-dir>/llm_{tag}__{feature_set}__test__predictions.parquet` (the published

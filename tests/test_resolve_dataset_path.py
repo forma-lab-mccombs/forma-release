@@ -565,7 +565,7 @@ def test_id_map_explicit_inside_processed_dir_kept_verbatim():
 
 
 def test_id_map_explicit_outside_processed_dir_raises():
-    """A config copied from the submission release into a data/processed_r14 build
+    """A config copied from the paper-submission release into a data/processed_r14 build
     still names the data/processed maps -- that must fail, not mix builds."""
     dc = {"processed_dir": "data/processed_r14",
           "firm_id_map_path": "data/processed/firm_id_map.csv"}

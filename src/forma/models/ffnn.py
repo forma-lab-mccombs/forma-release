@@ -534,7 +534,7 @@ class FeedForwardModel(BaseModel):
             print(f"{self.model_name}: Restored best-val-loss weights "
                   f"(epoch {best_epoch}, val={best_val:.6f})")
 
-        # Epoch-transfer guidance for the no_cv benchmark (e.g. r9e3 -> r9e4).
+        # Epoch-transfer guidance for the no_cv benchmark (e.g. from a CV run to its no_cv refit).
         # Recommend the RAW val-optimal epoch count (number of passes), NOT a
         # step-matched rescale. Rationale: best_epoch is where val loss bottomed —
         # an overfitting boundary, not a fixed optimization state. That boundary
@@ -640,7 +640,7 @@ class FeedForwardModel(BaseModel):
         # Streaming mode: melt + write the tall forecast to disk in target-column
         # groups so peak memory stays bounded by ~one group, instead of one giant
         # 78x20 wide->tall melt (that in-memory melt peaked ~137 GB host RAM and bit
-        # the r9e3/e4 FFNN forecast-save). train.py:1171 always passes
+        # an earlier internal FFNN forecast-save). train.py:1171 always passes
         # stream_save_paths now (per-exp path + global "latest"); this mirrors
         # MultiHorizonBaselineModel.predict so FFNN honors the same save contract.
         # Returns None when streaming (the rows are written, not returned).

@@ -37,10 +37,10 @@ exact mean and standard deviation of the equal-weight seed mixture for those arm
 For student_t, `sigma` is the t SCALE, not the std (std = scale * sqrt(df/(df-2))),
 so the formula would be wrong: any family but gaussian and laplace is refused.
 It is the formula of the research repo's earlier positional (chunked)
-materializer and of the submission run's Laplace "chunked keyed moment-match". On row-aligned
+materializer and of the paper-submission run's Laplace "chunked keyed moment-match". On row-aligned
 Gaussian seeds this script's values are cell-for-cell identical, on the keys, to
 the positional script's (the rows come out in another order; tested on synthetic
-seeds). That the submission run's Laplace mixture averaged in the same order is
+seeds). That the paper-submission run's Laplace mixture averaged in the same order is
 NOT verified, hence the f32-rounding gate below.
 
 Point metrics (R^2 / MAE) scored on the materialized file are exact: `prediction`
@@ -50,14 +50,14 @@ mixture NLL / CRPS comes from the per-seed pool (evaluate.py's seed families,
 scripts/mixture_calibration.py).
 
 Why keyed: the positional materializer averages cells POSITIONALLY and hard-fails
-when any batch's key columns differ across seeds. The submission run's Laplace seed 60 was
+when any batch's key columns differ across seeds. The paper-submission run's Laplace seed 60 was
 written in a different row order from seeds 61-64, so a positional average
 cannot align it. Here every seed is first hash-partitioned by firm_id into
 on-disk buckets (one streaming pass per seed, low memory). Each bucket is then
 sorted on the key columns (firm_id, target, quarter, forecast_horizon) in every
 seed, and the sorted keys must be identical across seeds: same key SET, no
 duplicate keys, no null keys. Any difference is a hard error, and nothing is
-written. Key TYPES may differ across seeds (the submission run's Gaussian seed 61 has
+written. Key TYPES may differ across seeds (the paper-submission run's Gaussian seed 61 has
 string firm_id and a timestamp[ns] quarter, its siblings large_string and
 timestamp[us]): every key column is cast on read to one canonical type (firm_id,
 target -> large_string, forecast_horizon -> int64), and a cast that would lose
@@ -101,7 +101,7 @@ ulps when that is given, else iff max |d| <= --tol (default 0: bit-identical).
 The reference must also resolve to the same density as the output (its
 .nll.json sidecar; both absent is a match), so a Laplace reference copied
 without its sidecar fails. Use it to reproduce a published mixture from its
-per-seed files before trusting the script on a new round. The submission run's Laplace mixture
+per-seed files before trusting the script on a new round. The paper-submission run's Laplace mixture
 (forma_lap05_fgrid__pf_full__test) is f64, written by a DuckDB GROUP BY with
 string keys, and only a small share of its values is exactly f32-representable,
 so its gate is f32-rounding equivalence (--max-f32-ulp 1: the two f64 means may
@@ -112,7 +112,7 @@ Usage:
       --arm "forma_lap05_fgrid__pf_full__*__test__predictions.parquet" \\
       --arm "forma_fgrid__pf_full__*__test__predictions.parquet" --expect-seeds 5
 
-  # Submission-run reproduction gate (Laplace; the reference is an f64 DuckDB mixture)
+  # Paper-submission-run reproduction gate (Laplace; the reference is an f64 DuckDB mixture)
   python scripts/materialize_seed_mixture.py --src <submission per-seed dir> --dest <scratch> \\
       --arm "forma_lap05_fgrid__pf_full__*__test__predictions.parquet" --expect-seeds 5 \\
       --expect-family laplace --max-f32-ulp 1 \\
@@ -229,7 +229,7 @@ def canonical_quarter(col: pa.ChunkedArray | pa.Array, label: str) -> pa.Chunked
 
 def canonicalize_keys(tbl: pa.Table, label: str) -> pa.Table:
     """Cast the key columns to KEY_TYPES, so seeds whose keys are equal but typed
-    differently (the submission run's Gaussian seed 61 has string firm_id and timestamp[ns] quarter,
+    differently (the paper-submission run's Gaussian seed 61 has string firm_id and timestamp[ns] quarter,
     seeds 60/62-64 large_string and timestamp[us]) hash, sort and compare alike. The
     quarter goes to its canonical end-of-quarter stamp (canonical_quarter). The other
     casts are safe: a fractional horizon, say, is an error, never a silent truncation.

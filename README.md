@@ -19,15 +19,15 @@ package's dataset build.
 > **This is the camera-ready release** of the ICAIF '26 paper. The
 > camera-ready revision re-ran every model on a refreshed build (the
 > camera-ready build, dataset tag `r14_node_optionD_indfe_val8`), so every
-> number, checkpoint and artifact changed from the submission release (the
+> number, checkpoint and artifact changed from the paper-submission release (the
 > version the paper was reviewed on). What changed in the build:
-> the asinh scale k now targets total kurtosis 3 (the submission build used
+> the asinh scale k now targets total kurtosis 3 (the paper-submission build used
 > excess 3), the CRSP
 > link-window trim is gone (WRDS Compustat only), and the no-CV train+val union
 > is deduplicated on the tuple key. Splits, seeds, architectures and
 > parameter counts are unchanged. The submission state of this repository is
-> at git tag `r13`; the submission weights and artifacts stay on the Hugging
-> Face Hub at the `r13` revision of each repo. Submission-round and
+> at git tag `r13`; the paper-submission weights and artifacts stay on the Hugging
+> Face Hub at the `r13` revision of each repo. Paper-submission-round and
 > camera-ready scores live in different normalized spaces and on different
 > samples, so never compare them as magnitudes.
 
@@ -105,7 +105,7 @@ pyarrow 24.0.0, scipy 1.15.1, torch 2.7.1+cu126, with Lightning 2.5.2 (§1). Pin
 those versions when you want the environment behind the recorded digits.
 
 [`requirements-lock.txt`](requirements-lock.txt) is **not** that environment. It
-holds the direct pins of the earlier submission acceptance run (numpy 2.4.2,
+holds the direct pins of the earlier paper-submission acceptance run (numpy 2.4.2,
 pandas 2.2.3, pyarrow 23.0.1, torch 2.10.0 CPU). It is kept as a known-good
 install on the same pandas major as the recorded digits, not as their exact
 environment:
@@ -254,14 +254,14 @@ The camera-ready LLM column was **not** re-queried. The LLMs forecast raw USD, a
 the standardized `prediction` the evaluator scores is computed afterwards from the
 build's regularization statistics. So `scripts/llm/llm_renormalize.py` re-applies
 that map, with the camera-ready build's statistics, to the archived `pred_raw`
-values of the submission run. All 2,103 origins and every row are kept. Two consequences:
+values of the paper-submission run. All 2,103 origins and every row are kept. Two consequences:
 
-- **The paper's LLM sample is drawn on the submission build.** Build it with
+- **The paper's LLM sample is drawn on the paper-submission build.** Build it with
   proforma-20q at commit `645ef94`, its last `main` before the camera-ready
   build, whose default tag is `r13_node_optionD_indfe_val8`. The camera-ready
   companion this release pins cannot produce it:
   `--tag r13_node_optionD_indfe_val8` there writes camera-ready data under the
-  submission build's tag, and the pin then fails its fingerprint check. On that build, run
+  paper-submission build's tag, and the pin then fails its fingerprint check. On that build, run
   `--build-origins-only` with `--dataset r13_node_optionD_indfe_val8` to recover
   fingerprint `5715abbe3f9f5c3f`. Drawn on the camera-ready build the same seed gives a different sample,
   because the eligible pool grew from 321,892 origins / 12,230 firms to
@@ -269,7 +269,7 @@ values of the submission run. All 2,103 origins and every row are kept. Two cons
   vintage from the paper's, so the firm universe and the fingerprint can differ;
   the fingerprint check then fails loudly rather than silently.
 - **87 of the 2,103 origins (4.1%) saw less history than the camera-ready build holds.**
-  Their submission-build prompts left blank 11,906 history cells that the
+  Their paper-submission-build prompts left blank 11,906 history cells that the
   camera-ready build fills: the quarters the dropped CRSP trim restores. A fresh
   run on camera-ready prompts would
   differ for those origins. On the 2,016 unchanged-prompt origins every model's
@@ -303,7 +303,7 @@ done with the LLM track of the
 draws its sample on the current camera-ready build and scores through `proforma20q
 evaluate`, so LLMs, Forma and the baselines share one scorer. This harness is
 the paper's frozen protocol. Use it to reproduce or extend the paper's own
-column, which needs the submission build described above.
+column, which needs the paper-submission build described above.
 
 ## What ships vs. what is regenerated
 
@@ -418,7 +418,7 @@ Hub-hosted files **and** of the fleet's own outputs; use them to verify a downlo
 > (`forma_fgrid` in configs, forecasts and `--family`) as `forma_gaussian_*` and
 > the Laplace family (`forma_lap05_fgrid`) as `forma_laplace_*`. Earlier versions
 > of this table listed the config-style names (`forma_fgrid_seed*`,
-> `forma_lap05_fgrid_seed*`), which the Hub used only briefly during the submission round.
+> `forma_lap05_fgrid_seed*`), which the Hub used only briefly during the paper-submission round.
 > `predict_forma.py` reads the Hub names, and refuses a checkpoint found only
 > under the submission-era `{family}_seed{seed}.ckpt` name unless you pass
 > `--allow-legacy-checkpoint-names`. Superseded submission checkpoints stay at the
@@ -426,7 +426,7 @@ Hub-hosted files **and** of the fleet's own outputs; use them to verify a downlo
 > That revision used the **same** `forma_{gaussian,laplace}_seed*.ckpt` names, so
 > an earlier download sits exactly where `--family` looks. `--family` therefore
 > also hashes each checkpoint it resolves: it refuses one whose sha256 is a
-> published submission checkpoint's (re-fetch with `hf download … --force-download`, or
+> published paper-submission checkpoint's (re-fetch with `hf download … --force-download`, or
 > pass `--allow-r13-checkpoints` to run it anyway), and warns on stderr about one
 > that matches no published checkpoint. The digests it checks are the Hub's own
 > (each file's LFS sha256 at `main` and at `r13`); they are listed in

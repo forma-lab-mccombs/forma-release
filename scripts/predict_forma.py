@@ -41,16 +41,16 @@ The Hub names the checkpoints by density, not by forecast family:
 ``checkpoints/forma_gaussian_seed{60..64}.ckpt`` (family ``forma_fgrid``) and
 ``checkpoints/forma_laplace_seed{60..64}.ckpt`` (family ``forma_lap05_fgrid``).
 ``--family`` looks only for those names (see ``resolve_checkpoint``). The older
-``{family}_seed{seed}.ckpt`` name is how the submission-release checkpoints
+``{family}_seed{seed}.ckpt`` name is how the paper-submission-release checkpoints
 were named, so a file found only under it is refused; pass
 ``--allow-legacy-checkpoint-names`` to use it anyway.
 
-A name proves nothing on its own: the submission release's Hub revision (the
+A name proves nothing on its own: the paper-submission release's Hub revision (the
 ``r13`` tag) published its weights under the same
-``forma_{gaussian,laplace}_seed*.ckpt`` names, so submission weights downloaded
+``forma_{gaussian,laplace}_seed*.ckpt`` names, so paper-submission weights downloaded
 earlier sit exactly where ``--family`` looks. ``--family`` therefore
 also hashes each resolved checkpoint (see ``check_checkpoint_content``): one
-whose sha256 is a published submission checkpoint's is refused (override:
+whose sha256 is a published paper-submission checkpoint's is refused (override:
 ``--allow-r13-checkpoints``), and one that matches no published checkpoint is
 used with a warning on stderr.
 
@@ -446,7 +446,7 @@ def file_sha256(path: Path) -> str:
 def check_checkpoint_content(path: Path, family: str, seed: int, allow_r13: bool = False) -> None:
     """Identify a resolved ``--family`` checkpoint by content, not by name.
 
-    Exits if its sha256 is a published submission checkpoint's (unless ``allow_r13``;
+    Exits if its sha256 is a published paper-submission checkpoint's (unless ``allow_r13``;
     then it warns) or another published camera-ready checkpoint's (a different seed or family
     copied under this name). Warns on stderr if it matches no published checkpoint
     (a local re-train, a re-saved file): it is used, but nothing vouches for it."""
@@ -455,7 +455,7 @@ def check_checkpoint_content(path: Path, family: str, seed: int, allow_r13: bool
     r13 = {d: n for n, d in R13_CHECKPOINT_SHA256.items()}
     r14 = {d: n for n, d in R14_CHECKPOINT_SHA256.items()}
     if digest in r13:
-        what = (f"{path} is the submission checkpoint {r13[digest]} (sha256 {digest}), which "
+        what = (f"{path} is the paper-submission checkpoint {r13[digest]} (sha256 {digest}), which "
                 f"is not valid against the camera-ready configs and statistics.")
         if allow_r13:
             print(f"WARNING: {what} Using it anyway (--allow-r13-checkpoints): every forecast "
@@ -463,12 +463,12 @@ def check_checkpoint_content(path: Path, family: str, seed: int, allow_r13: bool
             return
         sys.exit(
             f"ERROR: {what}\n"
-            f"The submission release on the Hub used the same file names as the camera-ready "
+            f"The paper-submission release on the Hub used the same file names as the camera-ready "
             f"one, so an earlier download sits under the name --family looks for. Fetch the "
             f"camera-ready weights with\n"
             f"  hf download forma-lab-mccombs/forma --include \"checkpoints/*\" --local-dir . "
             f"--force-download\n"
-            f"or pass --allow-r13-checkpoints to run the submission weights anyway."
+            f"or pass --allow-r13-checkpoints to run the paper-submission weights anyway."
         )
     if digest in r14:
         if r14[digest] != hub:
@@ -483,8 +483,8 @@ def check_checkpoint_content(path: Path, family: str, seed: int, allow_r13: bool
 
 
 def legacy_checkpoint_path(checkpoints_dir: Path, family: str, seed: int) -> Path:
-    """``{family}_seed{seed}.ckpt``: how the submission release named its
-    checkpoints. A file under this name may hold submission weights, which are not
+    """``{family}_seed{seed}.ckpt``: how the paper-submission release named its
+    checkpoints. A file under this name may hold paper-submission weights, which are not
     valid against the camera-ready configs and statistics."""
     return checkpoints_dir / f"{family}_seed{seed}.ckpt"
 
@@ -507,7 +507,7 @@ def resolve_checkpoint(checkpoints_dir: Path, family: str, seed: int,
                        allow_legacy: bool = False) -> Path:
     """The first existing candidate; exits listing every name tried otherwise.
 
-    A checkpoint present only under the legacy (submission-release) name is refused unless
+    A checkpoint present only under the legacy (paper-submission-release) name is refused unless
     ``allow_legacy``; with it, it is used with a warning."""
     legacy = legacy_checkpoint_path(checkpoints_dir, family, seed)
     candidates = checkpoint_candidates(checkpoints_dir, family, seed, allow_legacy)
@@ -516,8 +516,8 @@ def resolve_checkpoint(checkpoints_dir: Path, family: str, seed: int,
             if c == legacy:
                 print(f"WARNING: using {c}, found only under the legacy "
                       f"{{family}}_seed{{seed}}.ckpt name (--allow-legacy-checkpoint-names). "
-                      f"That is how the submission-release checkpoints were named; "
-                      f"if this file holds submission weights, every forecast it produces "
+                      f"That is how the paper-submission-release checkpoints were named; "
+                      f"if this file holds paper-submission weights, every forecast it produces "
                       f"is wrong for the camera-ready configs and statistics.",
                       file=sys.stderr, flush=True)
             return c
@@ -528,8 +528,8 @@ def resolve_checkpoint(checkpoints_dir: Path, family: str, seed: int,
         sys.exit(
             f"ERROR: no checkpoint for {family} seed {seed} under its Hub name; found only "
             f"{legacy}.\n"
-            f"{{family}}_seed{{seed}}.ckpt is how the submission release named "
-            f"its checkpoints, so this may be a submission checkpoint, which is not valid "
+            f"{{family}}_seed{{seed}}.ckpt is how the paper-submission release named "
+            f"its checkpoints, so this may be a paper-submission checkpoint, which is not valid "
             f"against the camera-ready configs and statistics.\n"
             f"{fetch}"
             f"or, if this file is known to hold the camera-ready weights, pass "
@@ -557,11 +557,11 @@ def main() -> int:
     ap.add_argument("--checkpoints-dir", type=Path, default=REPO_ROOT / "checkpoints")
     ap.add_argument("--allow-legacy-checkpoint-names", action="store_true",
                     help="--family: also accept {family}_seed{seed}.ckpt, the name the "
-                         "submission-release checkpoints used. Off by default so submission "
+                         "paper-submission-release checkpoints used. Off by default so submission "
                          "weights are never run silently with camera-ready configs.")
     ap.add_argument("--allow-r13-checkpoints", action="store_true",
                     help="--family: run a checkpoint whose sha256 is a published submission "
-                         "checkpoint's, with a warning. Off by default: submission weights "
+                         "checkpoint's, with a warning. Off by default: paper-submission weights "
                          "sit under the same Hub names as the camera-ready ones and are not "
                          "valid against the camera-ready build.")
     ap.add_argument("--validate", action="store_true",

@@ -129,7 +129,7 @@ def test_keyed_moment_match_with_shuffled_seed(msm, tmp_path):
 
 
 def test_mixes_seeds_whose_key_types_differ(msm, tmp_path):
-    """The submission run's Gaussian seed 61 has string firm_id + timestamp[ns]
+    """The paper-submission run's Gaussian seed 61 has string firm_id + timestamp[ns]
     quarter, its siblings large_string + timestamp[us]: same keys, so they must mix,
     onto the canonical types."""
     seeds = (60, 61, 62)
@@ -158,7 +158,7 @@ def test_mixes_seeds_whose_key_types_differ(msm, tmp_path):
 def test_seeds_written_by_the_train_py_path_mix(msm, tmp_path):
     """train.py stamps quarters with qoff_to_quarter_end (PeriodIndex.end_time): under
     pandas < 3 that is 23:59:59.999999999 [ns], which a safe [ns] -> [us] cast
-    refuses (every submission-run FFNN seed is written that way); under pandas 3 it is
+    refuses (every paper-submission-run FFNN seed is written that way); under pandas 3 it is
     23:59:59.999999 [us]. Either must mix."""
     from forma.data.quarters import qoff_to_quarter_end
     seeds = (60, 61, 62)
@@ -532,7 +532,7 @@ def test_check_against_rejects_a_bucket_on_one_side_only(msm, tmp_path, capsys):
 
 
 def _f64_reference(keys, frames, seeds):
-    """The true mixture as the submission run's DuckDB GROUP BY wrote it: f64 values
+    """The true mixture as the paper-submission run's DuckDB GROUP BY wrote it: f64 values
     (another summation order), string keys -- the shape of the published forma_lap05_fgrid__pf_full__test."""
     mus = np.vstack([frames[s]["prediction"].to_numpy().astype(np.float64) for s in reversed(seeds)])
     sig = np.vstack([frames[s]["sigma"].to_numpy().astype(np.float64) for s in reversed(seeds)])

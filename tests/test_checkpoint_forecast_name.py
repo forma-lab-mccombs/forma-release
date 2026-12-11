@@ -28,7 +28,7 @@ train.py replaces the config-built model with ``load_from_checkpoint``, which
 builds a new instance from the saved hparams; ``model_name`` is set on the
 instance, not saved as an hparam. Before load_lightning_checkpoint, every
 predict-only Forma run therefore wrote ``forma__...`` forecasts, colliding the
-Gaussian and Laplace arms (the submission run renamed them by hand).
+Gaussian and Laplace arms (the paper-submission run renamed them by hand).
 """
 from pathlib import Path
 

@@ -1222,7 +1222,7 @@ class FormaDataModule(L.LightningDataModule):
         test period so the boundary origin gets its full window, but those
         lead-in quarters are history, not test origins. Without a floor,
         `_build_lookup_and_index` would enumerate them as origins too (2008Q1
-        onward in the submission build, on truncated windows) and every Forma forecast
+        onward in the paper-submission build, on truncated windows) and every Forma forecast
         file would carry ~8 quarters of origins no scorer uses -- evaluate.py
         keys truth off the year-disjoint tabular test split, which starts at
         (val_end_year + 1)Q1.
@@ -1273,7 +1273,7 @@ class FormaDataModule(L.LightningDataModule):
 
         make_dataset sizes each split's lead-in buffer from the curriculum
         `max_lookback` at *build* time (#161). But dataset builds are deliberately
-        reused across configs -- the submission build's fgrid leak closure reused its
+        reused across configs -- the paper-submission build's fgrid leak closure reused its
         dataset tag, and the Chronos configs say "do NOT rebuild" -- so raising `max_lookback` in a
         config is the one change that silently outruns its dataset: the split file
         keeps the old, now-too-short buffer and the origins nearest the split

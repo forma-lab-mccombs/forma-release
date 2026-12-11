@@ -459,7 +459,7 @@ def main() -> None:
             h = horizons[b_id % grid.n_h]
 
             # Chronos-2 emits mild quantile crossing on a nontrivial share of
-            # rows (~8.5% at pf_full scale on the submission build). The predictive-CDF scoring
+            # rows (~8.5% at pf_full scale on the paper-submission build). The predictive-CDF scoring
             # needs nondecreasing knots -> sort those rows. The same-run
             # cross-check below must use the RAW order: the writer integrated
             # the mean over the levels as emitted, and interior grid weights

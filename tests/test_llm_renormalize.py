@@ -26,7 +26,7 @@
 
 The script moves the paid LLM forecasts onto a rebuilt dataset without new API
 calls (it produced the camera-ready LLM column: the archived pred_raw from the
-submission-build prompts, re-normalized onto the camera-ready build), so the
+paper-submission-build prompts, re-normalized onto the camera-ready build), so the
 failure modes worth pinning are silent ones: a re-normalization that quietly reuses the old build's values, reads
 another firm's scale, or drops rows without saying so. Everything runs on a tiny
 synthetic build written to tmp; no data, network or credentials. Adapted from the

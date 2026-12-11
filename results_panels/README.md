@@ -1,7 +1,7 @@
 # Committed aggregate result series
 
 Aggregate-level (by-horizon / pooled) CSVs from the canonical camera-ready
-paper run, build `r14_node_optionD_indfe_val8`. The submission-build series
+paper run, build `r14_node_optionD_indfe_val8`. The paper-submission-build series
 are at the `r13` tag.
 
 Unlike everything under `results/` (regenerated locally, gitignored), these
