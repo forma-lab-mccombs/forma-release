@@ -63,8 +63,8 @@ one per seed or one glob that catches them all.
     python scripts/group_seed_forecasts.py \
         --src  <forecasts>/all \
         --dest <forecasts>/mixture_pool/forecasts \
-        --arm forma_gauss_clamp "forma-r11_fp32_r10e8*__pf_full__test__predictions.parquet" \
-        --arm forma_laplace     "forma-r11e4?_laplace_fp32_*__pf_full__test__predictions.parquet" \
+        --arm forma_gauss_clamp "<gaussian seed glob>__pf_full__test__predictions.parquet" \
+        --arm forma_laplace     "<laplace seed glob>__pf_full__test__predictions.parquet" \
         --apply
 
 2. --materialize -> the canonical single-model ensemble. Writes ONE moment-matched
@@ -76,7 +76,7 @@ one per seed or one glob that catches them all.
     python scripts/group_seed_forecasts.py \
         --src  <forecasts>/all \
         --dest <forecasts>/paper_current \
-        --arm forma "forma-r11_fp32_r10e8*__pf_full__test__predictions.parquet" \
+        --arm forma "<seed glob>__pf_full__test__predictions.parquet" \
         --materialize --apply
 """
 import argparse
