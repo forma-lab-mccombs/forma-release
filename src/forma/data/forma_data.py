@@ -269,8 +269,8 @@ class FormaWindowDataset(Dataset):
                      train and predict alike. Default inf = no clamping (backwards
                      compatible: canonical runs are byte-unchanged). Reg-space
                      outliers from near-zero-sigma reg-stat cells reach |value| in
-                     the thousands otherwise — under MSE that collapsed r10e6 (see
-                     archive/eval/r10_eval/FINDINGS.md on tj/r10-eval-findings).
+                     the thousands otherwise — under MSE that collapsed an earlier
+                     internal training run.
             present_in_q0: If True, future nodes are scoped to accounts observed at q=0 for each
                            sample, matching the tabular present_in_q0 experiment. Accounts not
                            present at q=0 are dropped entirely (not just masked) so their mere

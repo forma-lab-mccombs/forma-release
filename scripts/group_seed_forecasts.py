@@ -40,7 +40,7 @@ and no retraining.
 
 Crucially it carries each forecast's `{stem}.nll.json` density sidecar along to
 the matching new stem — without it the Laplace arms get mis-scored as Gaussian
-(the exact r11 sidecar-drop bug). The seed for each source file is read from the
+(the exact sidecar-drop bug that hit an earlier internal run). The seed for each source file is read from the
 archive MANIFEST.tsv `seed` column (or an already-seeded filename).
 
 This script is model-agnostic (schema-driven) — Forma and FFNN both work. NOTE the
@@ -211,7 +211,7 @@ def _materialize_arm(token, rows, src, dest, apply):
 
     prediction = mean_k(mu_k); sigma = sqrt(mean_k(sigma_k^2) + var_k(mu_k)) — the
     equal-weight mixture's law-of-total-variance projection onto a single density of
-    the family (sigma is the predictive std in gaussian AND the r11 laplace
+    the family (sigma is the predictive std in gaussian AND the paper's laplace
     convention, so the formula is uniform). The result is a standard-schema
     {token}__{fs}__{split}__predictions.parquet (+ matching sidecar iff non-Gaussian):
     a first-class single-model "Forma (seed-ensemble)" forecast that scores under the

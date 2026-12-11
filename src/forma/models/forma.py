@@ -815,7 +815,7 @@ class FormaModel(L.LightningModule):
             self.parameters(), lr=self.hparams.lr, weight_decay=self.hparams.weight_decay)
 
         # Default ('constant'): the canonical constant-LR AdamW — return the bare
-        # optimizer exactly as before, so the r10 training path is bit-identical.
+        # optimizer exactly as before, so the canonical training path is bit-identical.
         if getattr(self.hparams, 'lr_schedule', 'constant') == 'constant':
             return optimizer
 

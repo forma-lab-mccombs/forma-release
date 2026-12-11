@@ -1023,9 +1023,9 @@ def generate_predictions(model: BaseModel, data_module, config: Dict[str, Any], 
         else:
             device = torch.device('cpu')
 
-        # fp16 autocast at predict by default (matches r10 forecasts, which are
-        # therefore fp16-quantized). inference.fp32: true gates it OFF for clean
-        # fp32 predictions — used by the companion job that de-quantizes r10e8a/b.
+        # fp16 autocast at predict by default (matches earlier internal forecasts, which
+        # are therefore fp16-quantized). inference.fp32: true gates it OFF for clean
+        # fp32 predictions — used by a companion job that de-quantized earlier fp16 runs.
         # Default false => use_amp unchanged => bit-identical to prior behavior.
         force_fp32 = bool(config.get('inference', {}).get('fp32', False))
         use_amp = bool(torch.cuda.is_available()) and not force_fp32
