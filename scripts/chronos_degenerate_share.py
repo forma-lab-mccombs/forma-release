@@ -45,7 +45,7 @@ build them.
 
 Reads only the memmapped caches (~2.5 GB per member), in chunks.
 
-Usage (R14 likelihood pool, the paper number):
+Usage (camera-ready likelihood pool, the paper number):
   python scripts/chronos_degenerate_share.py --pool <forecasts>/r14_lik_pool \
       --expected-n 379859933 \
       --out results/panels/full_sample_likelihood/chronos_raw_calibration/degenerate_sigma_share.csv

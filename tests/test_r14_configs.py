@@ -22,12 +22,12 @@
 # See the License for the specific language governing permissions and
 # limitations under this License.
 
-"""Pin the shipped camera-ready (R14) config set.
+"""Pin the shipped camera-ready config set.
 
-The R14 configs re-run every paper exhibit with (1) the corrected asinh-k target,
+The camera-ready configs re-run every paper exhibit with (1) the corrected asinh-k target,
 TOTAL kurtosis 3 (#285), and (2) the untrimmed raw panel (#286), in their own
 processed dir. The third fix, the no_cv train+val dedup (#279), lives in code and
-is covered by test_no_cv_union_dedup.py. A config that quietly kept an R13 value
+is covered by test_no_cv_union_dedup.py. A config that quietly kept a submission-build value
 (the legacy 6.0, the trimmed raw file, data/processed's id maps) would train on
 the old data. Adapted from the research repo's test_r14_configs.py, without its
 config-generator and dataset-builder checks (neither ships here). Data-free.
@@ -121,7 +121,7 @@ def test_ffnn_benchmark_epochs_are_set_and_the_sentinel_is_refused(net):
 
 
 def test_train_main_refuses_unset_ffnn_epochs(tmp_path, monkeypatch):
-    """Behavioural: train.main() on an R14 FFNN benchmark config with epochs -1 must
+    """Behavioural: train.main() on a camera-ready FFNN benchmark config with epochs -1 must
     stop with the guard's ValueError before it builds a data module."""
     from forma import train
 

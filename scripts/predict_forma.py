@@ -41,15 +41,16 @@ The Hub names the checkpoints by density, not by forecast family:
 ``checkpoints/forma_gaussian_seed{60..64}.ckpt`` (family ``forma_fgrid``) and
 ``checkpoints/forma_laplace_seed{60..64}.ckpt`` (family ``forma_lap05_fgrid``).
 ``--family`` looks only for those names (see ``resolve_checkpoint``). The older
-``{family}_seed{seed}.ckpt`` name is how the pre-camera-ready (R13) checkpoints
+``{family}_seed{seed}.ckpt`` name is how the submission-release checkpoints
 were named, so a file found only under it is refused; pass
 ``--allow-legacy-checkpoint-names`` to use it anyway.
 
-A name proves nothing on its own: the R13 Hub revision published its weights
-under the same ``forma_{gaussian,laplace}_seed*.ckpt`` names, so R13 weights
-downloaded earlier sit exactly where ``--family`` looks. ``--family`` therefore
+A name proves nothing on its own: the submission release's Hub revision (the
+``r13`` tag) published its weights under the same
+``forma_{gaussian,laplace}_seed*.ckpt`` names, so submission weights downloaded
+earlier sit exactly where ``--family`` looks. ``--family`` therefore
 also hashes each resolved checkpoint (see ``check_checkpoint_content``): one
-whose sha256 is a published R13 checkpoint's is refused (override:
+whose sha256 is a published submission checkpoint's is refused (override:
 ``--allow-r13-checkpoints``), and one that matches no published checkpoint is
 used with a warning on stderr.
 
@@ -404,9 +405,9 @@ FAMILY_DENSITY = {"forma_fgrid": "gaussian", "forma_lap05_fgrid": "laplace"}
 
 # sha256 of every checkpoint the Hub repo has published: the LFS object ids that
 # HfApi().list_repo_tree("forma-lab-mccombs/forma", revision=..., recursive=True,
-# expand=True) reports (each file's Hub page shows the same digest). R14 = `main`.
-# R13 = the `r13` tag; those ten blobs are every checkpoint the Hub served before
-# the R14 upload, under the Hub names and, for a while, under the legacy
+# expand=True) reports (each file's Hub page shows the same digest). Camera-ready = `main`.
+# Submission = the `r13` tag; those ten blobs are every checkpoint the Hub served
+# before the camera-ready upload, under the Hub names and, for a while, under the legacy
 # {family}_seed{seed}.ckpt names too.
 R14_CHECKPOINT_SHA256 = {
     "forma_gaussian_seed60.ckpt": "de1c4c28a46a91bf20e368e98beb425bd194cf85d8f3d1d8e0a19a3f6667b59f",
@@ -445,8 +446,8 @@ def file_sha256(path: Path) -> str:
 def check_checkpoint_content(path: Path, family: str, seed: int, allow_r13: bool = False) -> None:
     """Identify a resolved ``--family`` checkpoint by content, not by name.
 
-    Exits if its sha256 is a published R13 checkpoint's (unless ``allow_r13``; then
-    it warns) or another published R14 checkpoint's (a different seed or family
+    Exits if its sha256 is a published submission checkpoint's (unless ``allow_r13``;
+    then it warns) or another published camera-ready checkpoint's (a different seed or family
     copied under this name). Warns on stderr if it matches no published checkpoint
     (a local re-train, a re-saved file): it is used, but nothing vouches for it."""
     hub = HUB_CHECKPOINTS[family].format(seed=seed)
@@ -454,34 +455,37 @@ def check_checkpoint_content(path: Path, family: str, seed: int, allow_r13: bool
     r13 = {d: n for n, d in R13_CHECKPOINT_SHA256.items()}
     r14 = {d: n for n, d in R14_CHECKPOINT_SHA256.items()}
     if digest in r13:
-        what = (f"{path} is the R13 checkpoint {r13[digest]} (sha256 {digest}), which is not "
-                f"valid against the R14 configs and statistics.")
+        what = (f"{path} is the submission checkpoint {r13[digest]} (sha256 {digest}), which "
+                f"is not valid against the camera-ready configs and statistics.")
         if allow_r13:
             print(f"WARNING: {what} Using it anyway (--allow-r13-checkpoints): every forecast "
-                  f"it produces is wrong for R14.", file=sys.stderr, flush=True)
+                  f"it produces is wrong for the camera-ready build.", file=sys.stderr, flush=True)
             return
         sys.exit(
             f"ERROR: {what}\n"
-            f"The R13 Hub revision used the same file names as R14, so an earlier download "
-            f"sits under the name --family looks for. Fetch the R14 weights with\n"
+            f"The submission release on the Hub used the same file names as the camera-ready "
+            f"one, so an earlier download sits under the name --family looks for. Fetch the "
+            f"camera-ready weights with\n"
             f"  hf download forma-lab-mccombs/forma --include \"checkpoints/*\" --local-dir . "
             f"--force-download\n"
-            f"or pass --allow-r13-checkpoints to run the R13 weights anyway."
+            f"or pass --allow-r13-checkpoints to run the submission weights anyway."
         )
     if digest in r14:
         if r14[digest] != hub:
-            sys.exit(f"ERROR: {path} is the R14 checkpoint {r14[digest]} (sha256 {digest}), "
+            sys.exit(f"ERROR: {path} is the camera-ready checkpoint {r14[digest]} "
+                     f"(sha256 {digest}), "
                      f"not {hub}, which {family} seed {seed} needs.")
         return
-    print(f"WARNING: {path} (sha256 {digest}) matches no published checkpoint, R14 or R13. "
+    print(f"WARNING: {path} (sha256 {digest}) matches no published checkpoint, camera-ready or "
+          f"submission. "
           f"It is used as is; check it against README's checkpoint inventory before "
           f"trusting its forecasts.", file=sys.stderr, flush=True)
 
 
 def legacy_checkpoint_path(checkpoints_dir: Path, family: str, seed: int) -> Path:
-    """``{family}_seed{seed}.ckpt``: how the pre-camera-ready (R13) release named
-    its checkpoints. A file under this name may hold R13 weights, which are not
-    valid against the R14 configs and statistics."""
+    """``{family}_seed{seed}.ckpt``: how the submission release named its
+    checkpoints. A file under this name may hold submission weights, which are not
+    valid against the camera-ready configs and statistics."""
     return checkpoints_dir / f"{family}_seed{seed}.ckpt"
 
 
@@ -503,7 +507,7 @@ def resolve_checkpoint(checkpoints_dir: Path, family: str, seed: int,
                        allow_legacy: bool = False) -> Path:
     """The first existing candidate; exits listing every name tried otherwise.
 
-    A checkpoint present only under the legacy (R13) name is refused unless
+    A checkpoint present only under the legacy (submission-release) name is refused unless
     ``allow_legacy``; with it, it is used with a warning."""
     legacy = legacy_checkpoint_path(checkpoints_dir, family, seed)
     candidates = checkpoint_candidates(checkpoints_dir, family, seed, allow_legacy)
@@ -512,23 +516,23 @@ def resolve_checkpoint(checkpoints_dir: Path, family: str, seed: int,
             if c == legacy:
                 print(f"WARNING: using {c}, found only under the legacy "
                       f"{{family}}_seed{{seed}}.ckpt name (--allow-legacy-checkpoint-names). "
-                      f"That is how the pre-camera-ready (R13) checkpoints were named; "
-                      f"if this file holds R13 weights, every forecast it produces is "
-                      f"wrong for the R14 configs and statistics.",
+                      f"That is how the submission-release checkpoints were named; "
+                      f"if this file holds submission weights, every forecast it produces "
+                      f"is wrong for the camera-ready configs and statistics.",
                       file=sys.stderr, flush=True)
             return c
     hub = HUB_CHECKPOINTS[family].format(seed=seed)
-    fetch = (f"Fetch the R14 weights, published as {hub}, with\n"
+    fetch = (f"Fetch the camera-ready weights, published as {hub}, with\n"
              f"  hf download forma-lab-mccombs/forma --include \"checkpoints/*\" --local-dir .\n")
     if legacy.exists():
         sys.exit(
             f"ERROR: no checkpoint for {family} seed {seed} under its Hub name; found only "
             f"{legacy}.\n"
-            f"{{family}}_seed{{seed}}.ckpt is how the pre-camera-ready (R13) release named "
-            f"its checkpoints, so this may be an R13 checkpoint, which is not valid "
-            f"against the R14 configs and statistics.\n"
+            f"{{family}}_seed{{seed}}.ckpt is how the submission release named "
+            f"its checkpoints, so this may be a submission checkpoint, which is not valid "
+            f"against the camera-ready configs and statistics.\n"
             f"{fetch}"
-            f"or, if this file is known to hold the R14 weights, pass "
+            f"or, if this file is known to hold the camera-ready weights, pass "
             f"--allow-legacy-checkpoint-names."
         )
     tried = "\n".join(f"  {c}" for c in candidates)
@@ -553,12 +557,13 @@ def main() -> int:
     ap.add_argument("--checkpoints-dir", type=Path, default=REPO_ROOT / "checkpoints")
     ap.add_argument("--allow-legacy-checkpoint-names", action="store_true",
                     help="--family: also accept {family}_seed{seed}.ckpt, the name the "
-                         "pre-camera-ready (R13) checkpoints used. Off by default so R13 "
-                         "weights are never run silently with R14 configs.")
+                         "submission-release checkpoints used. Off by default so submission "
+                         "weights are never run silently with camera-ready configs.")
     ap.add_argument("--allow-r13-checkpoints", action="store_true",
-                    help="--family: run a checkpoint whose sha256 is a published R13 "
-                         "checkpoint's, with a warning. Off by default: R13 weights sit "
-                         "under the same Hub names as R14 and are not valid against R14.")
+                    help="--family: run a checkpoint whose sha256 is a published submission "
+                         "checkpoint's, with a warning. Off by default: submission weights "
+                         "sit under the same Hub names as the camera-ready ones and are not "
+                         "valid against the camera-ready build.")
     ap.add_argument("--validate", action="store_true",
                     help="Run `proforma20q validate` on each produced forecast.")
     ap.add_argument("--firm-map", type=Path, default=None,

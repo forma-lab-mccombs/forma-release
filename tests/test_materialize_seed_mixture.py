@@ -71,7 +71,7 @@ def _seed_frame(keys, seed):
 
 def _write(df, path, str_type=pa.string(), ts_unit="us", horizon_type=pa.int64()):
     """ts_unit truncates the end-of-quarter stamp the way a coarser writer stores it
-    (ns .999999999 -> us .999999, the R13 forecasts' form)."""
+    (ns .999999999 -> us .999999, the submission forecasts' form)."""
     tbl = pa.Table.from_pandas(df, preserve_index=False)
     for col, typ in (("firm_id", str_type), ("target", str_type),
                      ("quarter", pa.timestamp(ts_unit)), ("forecast_horizon", horizon_type)):
@@ -129,8 +129,9 @@ def test_keyed_moment_match_with_shuffled_seed(msm, tmp_path):
 
 
 def test_mixes_seeds_whose_key_types_differ(msm, tmp_path):
-    """R13's Gaussian seed 61 has string firm_id + timestamp[ns] quarter, its siblings
-    large_string + timestamp[us]: same keys, so they must mix, onto the canonical types."""
+    """The submission run's Gaussian seed 61 has string firm_id + timestamp[ns]
+    quarter, its siblings large_string + timestamp[us]: same keys, so they must mix,
+    onto the canonical types."""
     seeds = (60, 61, 62)
     src, keys, frames = _make_arm(tmp_path, arm="forma_fgrid", seeds=seeds)
     for s in seeds:
@@ -157,7 +158,7 @@ def test_mixes_seeds_whose_key_types_differ(msm, tmp_path):
 def test_seeds_written_by_the_train_py_path_mix(msm, tmp_path):
     """train.py stamps quarters with qoff_to_quarter_end (PeriodIndex.end_time): under
     pandas < 3 that is 23:59:59.999999999 [ns], which a safe [ns] -> [us] cast
-    refuses (every R13 FFNN seed is written that way); under pandas 3 it is
+    refuses (every submission-run FFNN seed is written that way); under pandas 3 it is
     23:59:59.999999 [us]. Either must mix."""
     from forma.data.quarters import qoff_to_quarter_end
     seeds = (60, 61, 62)
@@ -531,8 +532,8 @@ def test_check_against_rejects_a_bucket_on_one_side_only(msm, tmp_path, capsys):
 
 
 def _f64_reference(keys, frames, seeds):
-    """The true mixture as R13's DuckDB GROUP BY wrote it: f64 values (another summation
-    order), string keys -- the shape of the published forma_lap05_fgrid__pf_full__test."""
+    """The true mixture as the submission run's DuckDB GROUP BY wrote it: f64 values
+    (another summation order), string keys -- the shape of the published forma_lap05_fgrid__pf_full__test."""
     mus = np.vstack([frames[s]["prediction"].to_numpy().astype(np.float64) for s in reversed(seeds)])
     sig = np.vstack([frames[s]["sigma"].to_numpy().astype(np.float64) for s in reversed(seeds)])
     pred = mus.sum(axis=0) / len(seeds)

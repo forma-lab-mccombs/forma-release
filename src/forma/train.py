@@ -331,7 +331,7 @@ def create_model(model_config: Dict[str, Any], data_config: Dict[str, Any] = Non
 
 def check_ffnn_epochs(model_name: str, model_type: str, model) -> None:
     """Refuse an FFNN whose `epochs` is < 1 (e.g. the -1 "set me from the CV run"
-    sentinel the R14 benchmark configs carry). FeedForwardModel itself would
+    sentinel the camera-ready benchmark configs carry). FeedForwardModel itself would
     silently train zero epochs and predict from untrained weights."""
     if model_type == 'ffnn' and getattr(model, 'epochs', 1) < 1:
         raise ValueError(
@@ -784,7 +784,7 @@ def load_lightning_checkpoint(model, checkpoint_path):
     ``forecast_name`` override set it on the instance. Without carrying it over,
     every predict-only (``--checkpoint``) Forma run named its forecast ``forma``
     (generate_predictions' default), so the Gaussian and Laplace arms collided
-    and dropped out of their seed-mixture families (R13 renamed them by hand).
+    and dropped out of their seed-mixture families (the submission run renamed them by hand).
     """
     name = getattr(model, 'model_name', None)
     loaded = model.__class__.load_from_checkpoint(str(checkpoint_path))
@@ -1006,7 +1006,7 @@ def generate_predictions(model: BaseModel, data_module, config: Dict[str, Any], 
         # (_save_forecasts, the old in-memory path that also calls _write_nll_sidecar,
         # has no caller), and it wrote none, so a Laplace/Student-t
         # Forma forecast was scored as Gaussian by evaluate.py unless a sidecar was
-        # staged by hand (R13's lap05 seeds were). For gaussian/mse this writes
+        # staged by hand (the submission run's lap05 seeds were). For gaussian/mse this writes
         # nothing and removes a stale one (_write_nll_sidecar).
         _write_nll_sidecar(model, save_path)
         if latest_path is not None:

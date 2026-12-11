@@ -45,7 +45,7 @@ data:
         end: 6999
 
   feature_engineering:
-    k_target_total_kurtosis: 3.0   # CORRECTED target (#285): TOTAL/Pearson kurtosis 3. R13 pinned the legacy 6.0.
+    k_target_total_kurtosis: 3.0   # CORRECTED target (#285): TOTAL/Pearson kurtosis 3. The submission build pinned the legacy 6.0.
     tuple_max_abs_zscore: 6.0   # Forma runtime clamp (PR #138). Ignored by the tabular pipeline + make_dataset.
     reg_mu_scale_lag: 0
     reg_mu_feature_lags: [0]
